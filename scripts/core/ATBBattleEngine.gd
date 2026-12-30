@@ -517,8 +517,7 @@ func cast_hero_art(power_mult: float = 1.0) -> void:
 			}
 			next_uid += 1
 			army.push_front(drg)
-			emit_signal("vfx_requested", "shake", {})
-			emit_signal("vfx_requested", "burst", { "color": Color(1.0, 0.72, 0.15) })
+			emit_signal("vfx_requested", "dragon", {})
 			banner_text = "🐉 主角奧義【召喚龍】遠古聖龍降臨前線（70%%集氣）！"
 			emit_signal("battle_log", banner_text)
 		"meteor":

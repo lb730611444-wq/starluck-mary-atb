@@ -27,6 +27,7 @@ var overlay_view: VBoxContainer
 
 # Battle UI Refs
 var hud_label: Label
+var castle_hp_bar: ProgressBar
 var coin_bar: ProgressBar
 var fever_bar: ProgressBar
 var master_atb_bar: ProgressBar
@@ -41,6 +42,9 @@ var fever_btn: Button
 var spin_btn: Button
 var log_label: RichTextLabel
 var pause_btn: Button
+var speed_btn: Button
+var enemy_atb_bars: Array = []
+var ally_atb_bars: Array = []
 
 const SLOT_ICONS := {
 	"shield_guard": "🛡️盾兵", "paladin": "⚜️聖騎", "archer": "🏹弓手", "assassin": "🗡️刺客",
@@ -71,6 +75,14 @@ func _process(_delta: float) -> void:
 		return
 	coin_bar.value = engine.coin_frac * 100.0
 	master_atb_bar.value = engine.master_atb
+	for i in range(mini(enemy_atb_bars.size(), engine.enemies.size())):
+		var bar = enemy_atb_bars[i]
+		if is_instance_valid(bar):
+			bar.value = float(engine.enemies[i]["atb"])
+	for i in range(mini(ally_atb_bars.size(), engine.army.size())):
+		var bar = ally_atb_bars[i]
+		if is_instance_valid(bar):
+			bar.value = float(engine.army[i]["atb"])
 	_update_live_spin_btn()
 
 func _build_root_views() -> void:
@@ -107,6 +119,11 @@ func _switch_screen(target: String) -> void:
 	battle_view.visible = (target == "battle")
 	overlay_view.visible = (target in ["reward", "shop", "camp", "result"])
 
+	if target == "battle":
+		AudioManager.set_bgm_mode("boss" if run_mgr.current_node_type == "boss" else "battle")
+	else:
+		AudioManager.set_bgm_mode("lobby")
+
 	match target:
 		"lobby": _refresh_lobby()
 		"map": _render_map()
@@ -130,12 +147,21 @@ func _build_lobby_shell() -> void:
 	top_bar.add_theme_constant_override("separation", 6)
 	lobby_header_lbl = Label.new()
 	lobby_header_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lobby_header_lbl.add_theme_font_size_override("font_size", 20)
+	lobby_header_lbl.add_theme_font_size_override("font_size", 19)
 	top_bar.add_child(lobby_header_lbl)
+
+	var bgm_btn := Button.new()
+	bgm_btn.text = "🎵"
+	bgm_btn.custom_minimum_size = Vector2(52, 48)
+	bgm_btn.pressed.connect(func():
+		AudioManager.bgm_enabled = not AudioManager.bgm_enabled
+		bgm_btn.text = "🎵" if AudioManager.bgm_enabled else "🔕"
+	)
+	top_bar.add_child(bgm_btn)
 
 	var sound_btn := Button.new()
 	sound_btn.text = "🔊"
-	sound_btn.custom_minimum_size = Vector2(56, 48)
+	sound_btn.custom_minimum_size = Vector2(52, 48)
 	sound_btn.pressed.connect(func():
 		AudioManager.sfx_enabled = not AudioManager.sfx_enabled
 		sound_btn.text = "🔊" if AudioManager.sfx_enabled else "🔇"
@@ -144,7 +170,7 @@ func _build_lobby_shell() -> void:
 
 	var gift_btn := Button.new()
 	gift_btn.text = "🎁+200"
-	gift_btn.custom_minimum_size = Vector2(96, 48)
+	gift_btn.custom_minimum_size = Vector2(92, 48)
 	ArcadeTheme.style_button(gift_btn, "gold")
 	gift_btn.pressed.connect(func():
 		SaveManager.meta["tokens"] = int(SaveManager.meta["tokens"]) + 200
@@ -510,33 +536,60 @@ func _enter_map_node(ntype: String) -> void:
 # ==============================================================================
 func _build_battle_ui() -> void:
 	var top_h := HBoxContainer.new()
+	top_h.add_theme_constant_override("separation", 5)
 	hud_label = Label.new()
 	hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud_label.add_theme_font_size_override("font_size", 19)
+	hud_label.add_theme_font_size_override("font_size", 18)
 	hud_label.add_theme_color_override("font_color", Color("#fde68a"))
 	top_h.add_child(hud_label)
 
+	speed_btn = Button.new()
+	speed_btn.text = "1x"
+	speed_btn.custom_minimum_size = Vector2(54, 44)
+	speed_btn.pressed.connect(func():
+		engine.speed_mult = 1.5 if engine.speed_mult < 1.2 else (2.0 if engine.speed_mult < 1.8 else 1.0)
+		speed_btn.text = "%.1fx" % engine.speed_mult if engine.speed_mult == 1.5 else "%dx" % int(engine.speed_mult)
+		AudioManager.play_sfx("tick")
+	)
+	top_h.add_child(speed_btn)
+
+	var b_bgm := Button.new()
+	b_bgm.text = "🎵"
+	b_bgm.custom_minimum_size = Vector2(48, 44)
+	b_bgm.pressed.connect(func():
+		AudioManager.bgm_enabled = not AudioManager.bgm_enabled
+		b_bgm.text = "🎵" if AudioManager.bgm_enabled else "🔕"
+	)
+	top_h.add_child(b_bgm)
+
 	pause_btn = Button.new()
 	pause_btn.text = "⏸️"
-	pause_btn.custom_minimum_size = Vector2(54, 44)
+	pause_btn.custom_minimum_size = Vector2(48, 44)
 	pause_btn.pressed.connect(func(): engine.paused = not engine.paused; pause_btn.text = "▶" if engine.paused else "⏸️")
 	top_h.add_child(pause_btn)
 	battle_view.add_child(top_h)
+
+	# Castle HP Bar
+	castle_hp_bar = ProgressBar.new()
+	castle_hp_bar.custom_minimum_size = Vector2(0, 20)
+	castle_hp_bar.show_percentage = false
+	ArcadeTheme.style_bar(castle_hp_bar, Color("#10b981"), Color("#6ee7b7"))
+	battle_view.add_child(castle_hp_bar)
 
 	var meters := HBoxContainer.new()
 	meters.add_theme_constant_override("separation", 6)
 	coin_bar = ProgressBar.new()
 	coin_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	coin_bar.custom_minimum_size = Vector2(0, 16)
+	coin_bar.custom_minimum_size = Vector2(0, 14)
 	coin_bar.show_percentage = false
 	ArcadeTheme.style_bar(coin_bar, Color("#f59e0b"), Color("#fde68a"))
 	fever_bar = ProgressBar.new()
 	fever_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fever_bar.custom_minimum_size = Vector2(0, 16)
+	fever_bar.custom_minimum_size = Vector2(0, 14)
 	ArcadeTheme.style_bar(fever_bar, Color("#a855f7"), Color("#f0abfc"))
 	master_atb_bar = ProgressBar.new()
 	master_atb_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	master_atb_bar.custom_minimum_size = Vector2(0, 16)
+	master_atb_bar.custom_minimum_size = Vector2(0, 14)
 	master_atb_bar.show_percentage = false
 	ArcadeTheme.style_bar(master_atb_bar, Color("#06b6d4"), Color("#67e8f9"))
 	meters.add_child(coin_bar); meters.add_child(fever_bar); meters.add_child(master_atb_bar)
@@ -555,7 +608,7 @@ func _build_battle_ui() -> void:
 		slot_btn.anchor_top = c.y * 0.2; slot_btn.anchor_bottom = (c.y + 1) * 0.2
 		slot_btn.offset_left = 3; slot_btn.offset_right = -3
 		slot_btn.offset_top = 3; slot_btn.offset_bottom = -3
-		slot_btn.add_theme_font_size_override("font_size", 16)
+		slot_btn.add_theme_font_size_override("font_size", 15)
 		board_holder.add_child(slot_btn)
 		wheel_buttons.append(slot_btn)
 
@@ -564,26 +617,32 @@ func _build_battle_ui() -> void:
 	arena.anchor_top = 0.2; arena.anchor_bottom = 0.8
 	arena.offset_left = 6; arena.offset_right = -6
 	arena.offset_top = 6; arena.offset_bottom = -6
-	arena.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0d152e"), Color("#38bdf8"), 14, 2, 8))
+	arena.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0d152e"), Color("#38bdf8"), 14, 2, 6))
 	board_holder.add_child(arena)
 
 	var arena_vbox := VBoxContainer.new()
-	arena_vbox.add_theme_constant_override("separation", 4)
+	arena_vbox.add_theme_constant_override("separation", 5)
 	arena.add_child(arena_vbox)
 
 	enemies_box = VBoxContainer.new()
 	enemies_box.add_theme_constant_override("separation", 4)
 	arena_vbox.add_child(enemies_box)
 
+	var army_sc := ScrollContainer.new()
+	army_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	army_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	army_grid = GridContainer.new()
-	army_grid.columns = 3
-	army_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arena_vbox.add_child(army_grid)
+	army_grid.columns = 2
+	army_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	army_grid.add_theme_constant_override("h_separation", 4)
+	army_grid.add_theme_constant_override("v_separation", 4)
+	army_sc.add_child(army_grid)
+	arena_vbox.add_child(army_sc)
 
 	banner_label = Label.new()
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	banner_label.add_theme_font_size_override("font_size", 15)
+	banner_label.add_theme_font_size_override("font_size", 14)
 	banner_label.add_theme_color_override("font_color", Color("#fef08a"))
 	arena_vbox.add_child(banner_label)
 
@@ -686,6 +745,11 @@ func _refresh_battle_ui() -> void:
 		engine.castle_hp, engine.castle_max_hp, engine.gold,
 		engine.army.size(), engine.army_cap, engine.floor_num, engine.wave_idx + 1, engine.waves.size()
 	]
+	castle_hp_bar.max_value = float(maxi(1, engine.castle_max_hp))
+	castle_hp_bar.value = float(engine.castle_hp)
+	var hp_ratio := float(engine.castle_hp) / float(maxi(1, engine.castle_max_hp))
+	ArcadeTheme.style_bar(castle_hp_bar, Color("#10b981") if hp_ratio > 0.4 else Color("#ef4444"), Color("#6ee7b7") if hp_ratio > 0.4 else Color("#fca5a5"))
+
 	fever_bar.value = engine.fever
 	master_atb_bar.visible = not engine.equip_bonuses.get("evo_skills", []).is_empty()
 	banner_label.text = engine.banner_text
@@ -695,27 +759,141 @@ func _refresh_battle_ui() -> void:
 	for i in range(16):
 		var s: Dictionary = engine.wheel.slots[i]
 		var def_id: String = s["def_id"]
+		var adj := engine.wheel.get_adjacency_bonus(i)
+		var has_aura: bool = (int(adj["lv_bonus"]) > 0 or int(adj["shield_bonus"]) > 0 or int(adj["atb_bonus"]) > 0) and GameData.units.has(def_id)
 		var txt: String = hero_short if def_id == "hero_art" else str(SLOT_ICONS.get(def_id, def_id))
+		var tags := ""
+		if str(s.get("enchant", "")) == "magnet":
+			tags += "🧲"
+		if has_aura:
+			tags += "✨"
 		if int(s.get("level", 1)) > 1:
-			txt += "\nLv%d" % int(s["level"])
+			tags += "L%d" % int(s["level"])
+		if not tags.is_empty():
+			txt += "\n" + tags
 		if bool(s["frozen"]):
 			txt = "❄️" + txt
 		wheel_buttons[i].text = txt
 		ArcadeTheme.style_wheel_slot(wheel_buttons[i], def_id, i == engine.wheel.cursor_idx, bool(s["frozen"]))
 
+	# Rebuild Rich Clickable Enemy Cards (Tap to focus fire!)
 	_clear_children(enemies_box)
-	for en in engine.enemies:
-		var lbl := Label.new()
-		lbl.text = "👹 %s  HP %d/%d  ATB %d%%  距%d" % [en["name"], en["hp"], en["max_hp"], int(en["atb"]), int(en["dist"])]
-		lbl.add_theme_color_override("font_color", Color("#64748b") if en["hp"] <= 0 else Color("#fda4af"))
-		enemies_box.add_child(lbl)
+	enemy_atb_bars.clear()
+	for ei in range(engine.enemies.size()):
+		var en: Dictionary = engine.enemies[ei]
+		var dead := int(en["hp"]) <= 0
+		var is_target := (ei == engine.target_idx and not dead)
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", ArcadeTheme.make_box(
+			Color("#1e1326") if not dead else Color("#121521"),
+			Color("#facc15") if is_target else (Color("#fb7185") if not dead else Color("#334155")),
+			10, 2 if is_target else 1, 5
+		))
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 2)
+		var status_str := ""
+		if int(en["shield"]) > 0:
+			status_str += " 🛡️%d" % int(en["shield"])
+		if int(en["poison"]) > 0:
+			status_str += " ☠️%d" % int(en["poison"])
+		if int(en["reflect"]) > 0:
+			status_str += " 🌵%d" % int(en["reflect"])
+		var dist_str := "⚠️貼臉" if int(en["dist"]) == 0 else "距%d" % int(en["dist"])
 
+		var hdr_btn := Button.new()
+		hdr_btn.flat = true
+		hdr_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		hdr_btn.add_theme_font_size_override("font_size", 14)
+		hdr_btn.add_theme_color_override("font_color", Color("#64748b") if dead else (Color("#fef08a") if is_target else Color("#fda4af")))
+		hdr_btn.text = "%s%s  %d/%d  %s%s" % ["🎯 " if is_target else "👹 ", en["name"], en["hp"], en["max_hp"], dist_str, status_str]
+		var idx_cap := ei
+		hdr_btn.pressed.connect(func():
+			if int(engine.enemies[idx_cap]["hp"]) > 0:
+				engine.target_idx = idx_cap
+				AudioManager.play_sfx("tick")
+				_refresh_battle_ui()
+		)
+		vb.add_child(hdr_btn)
+
+		var hp_b := ProgressBar.new()
+		hp_b.custom_minimum_size = Vector2(0, 10)
+		hp_b.show_percentage = false
+		hp_b.max_value = float(maxi(1, int(en["max_hp"])))
+		hp_b.value = float(en["hp"])
+		ArcadeTheme.style_bar(hp_b, Color("#ef4444"), Color("#fca5a5"))
+		vb.add_child(hp_b)
+
+		var atb_b := ProgressBar.new()
+		atb_b.custom_minimum_size = Vector2(0, 7)
+		atb_b.show_percentage = false
+		atb_b.max_value = 100.0
+		atb_b.value = float(en["atb"])
+		ArcadeTheme.style_bar(atb_b, Color("#38bdf8") if engine.enemy_freeze_timer > 0.0 else Color("#f59e0b"), Color("#fde68a"))
+		vb.add_child(atb_b)
+		enemy_atb_bars.append(atb_b)
+
+		if bool(en.get("has_rage", false)) and not dead:
+			var rage_b := ProgressBar.new()
+			rage_b.custom_minimum_size = Vector2(0, 6)
+			rage_b.show_percentage = false
+			rage_b.max_value = 100.0
+			rage_b.value = float(en.get("rage", 0.0))
+			ArcadeTheme.style_bar(rage_b, Color("#c026d3"), Color("#f0abfc"))
+			vb.add_child(rage_b)
+
+		card.add_child(vb)
+		enemies_box.add_child(card)
+
+	# Rebuild Rich 2-Column Ally Unit Cards (HP + ATB + Ult Charge)
 	_clear_children(army_grid)
+	ally_atb_bars.clear()
 	for u in engine.army:
-		var lbl := Label.new()
-		lbl.text = "%s\nHP %d\n⚡%d%%" % [u["name"], u["hp"], int(u["ult"])]
-		lbl.add_theme_color_override("font_color", Color("#7dd3fc") if u["cat"] == "front" else Color("#a7f3d0"))
-		army_grid.add_child(lbl)
+		var is_front: bool = (str(u["cat"]) == "front")
+		var ucard := PanelContainer.new()
+		ucard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ucard.add_theme_stylebox_override("panel", ArcadeTheme.make_box(
+			Color("#11263d") if is_front else Color("#122e2a"),
+			Color("#38bdf8") if is_front else Color("#34d399"),
+			8, 1, 4
+		))
+		var uvb := VBoxContainer.new()
+		uvb.add_theme_constant_override("separation", 2)
+		var star_txt := "★%d" % int(u["star"]) if int(u["star"]) > 1 else ""
+		var sh_txt := "🛡️%d" % int(u["shield"]) if int(u["shield"]) > 0 else ""
+		var ulbl := Label.new()
+		ulbl.add_theme_font_size_override("font_size", 13)
+		ulbl.add_theme_color_override("font_color", Color("#e0f2fe") if is_front else Color("#d1fae5"))
+		ulbl.text = "%s%s%s %d" % ["🛡️" if is_front else "🏹", u["name"], star_txt, int(u["hp"])] + (" " + sh_txt if not sh_txt.is_empty() else "")
+		uvb.add_child(ulbl)
+
+		var uhp := ProgressBar.new()
+		uhp.custom_minimum_size = Vector2(0, 7)
+		uhp.show_percentage = false
+		uhp.max_value = float(maxi(1, int(u["max_hp"])))
+		uhp.value = float(u["hp"])
+		ArcadeTheme.style_bar(uhp, Color("#22c55e"), Color("#86efac"))
+		uvb.add_child(uhp)
+
+		var uatb := ProgressBar.new()
+		uatb.custom_minimum_size = Vector2(0, 6)
+		uatb.show_percentage = false
+		uatb.max_value = 100.0
+		uatb.value = float(u["atb"])
+		ArcadeTheme.style_bar(uatb, Color("#38bdf8"), Color("#bae6fd"))
+		uvb.add_child(uatb)
+		ally_atb_bars.append(uatb)
+
+		if bool(u["has_ult"]):
+			var uult := ProgressBar.new()
+			uult.custom_minimum_size = Vector2(0, 6)
+			uult.show_percentage = false
+			uult.max_value = 100.0
+			uult.value = float(u["ult"])
+			ArcadeTheme.style_bar(uult, Color("#facc15"), Color("#fef08a"))
+			uvb.add_child(uult)
+
+		ucard.add_child(uvb)
+		army_grid.add_child(ucard)
 
 	for gid in gadget_buttons.keys():
 		var cnt: int = int(engine.gadgets.get(gid, 0))
