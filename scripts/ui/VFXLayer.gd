@@ -36,26 +36,26 @@ func _spawn_float_text(text: String, zone: String, col: Color) -> void:
 	lbl.add_theme_color_override("font_color", col)
 	lbl.add_theme_color_override("font_outline_color", Color("#050814"))
 	lbl.add_theme_constant_override("outline_size", 6)
-	var x := size.x * randf_range(0.24, 0.68)
-	var y := size.y * (randf_range(0.24, 0.36) if zone == "enemy" else (randf_range(0.45, 0.56) if zone == "ally" else 0.36))
+	var x := size.x * (randf_range(0.55, 0.84) if zone == "enemy" else (randf_range(0.08, 0.36) if zone == "ally" else randf_range(0.32, 0.62)))
+	var y := size.y * randf_range(0.14, 0.28)
 	lbl.position = Vector2(x, y)
 	lbl.scale = Vector2(0.55, 0.55)
 	add_child(lbl)
 
 	var tw := create_tween()
 	tw.tween_property(lbl, "scale", Vector2(1.18, 1.18), 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(lbl, "position:y", y - 72.0, 0.78).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(lbl, "position:y", y - 64.0, 0.78).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(lbl, "scale", Vector2(1.0, 1.0), 0.12)
 	tw.parallel().tween_property(lbl, "modulate:a", 0.0, 0.55).set_delay(0.18).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(lbl.queue_free)
 
 func _play_cutin(title: String, col: Color) -> void:
 	var strip := PanelContainer.new()
-	strip.custom_minimum_size = Vector2(size.x, 76.0)
-	strip.size = Vector2(size.x, 76.0)
-	strip.position = Vector2(-size.x, size.y * 0.35)
+	strip.custom_minimum_size = Vector2(size.x, 82.0)
+	strip.size = Vector2(size.x, 82.0)
+	strip.position = Vector2(-size.x, size.y * 0.22)
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	strip.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color(col.r * 0.35, col.g * 0.35, col.b * 0.35, 0.94), col, 0, 3, 10))
+	strip.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color(col.r * 0.35, col.g * 0.35, col.b * 0.35, 0.94), Color("#fce181"), 0, 3, 10))
 	var lbl := Label.new()
 	lbl.text = title
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -74,13 +74,13 @@ func _play_cutin(title: String, col: Color) -> void:
 	tw.tween_callback(strip.queue_free)
 
 func _play_slashes(count: int) -> void:
-	_play_burst(Color(1.0, 0.25, 0.25, 0.45))
+	_play_burst(Color(1.0, 0.25, 0.25, 0.42))
 	for i in range(mini(10, count)):
 		var bar := ColorRect.new()
 		bar.size = Vector2(260.0, 9.0)
 		bar.pivot_offset = bar.size * 0.5
 		bar.color = Color("#fef08a") if i % 2 == 0 else Color("#f87171")
-		bar.position = Vector2(size.x * randf_range(0.18, 0.58), size.y * randf_range(0.24, 0.42))
+		bar.position = Vector2(size.x * randf_range(0.48, 0.78), size.y * randf_range(0.12, 0.28))
 		bar.rotation_degrees = randf_range(-58.0, 58.0)
 		bar.scale = Vector2(0.15, 1.0)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -92,27 +92,30 @@ func _play_slashes(count: int) -> void:
 		tw.tween_callback(bar.queue_free)
 
 func _play_dragon_roar() -> void:
-	_play_burst(Color(1.0, 0.72, 0.12, 0.5))
-	var icon := Label.new()
-	icon.text = "🐉"
-	icon.add_theme_font_size_override("font_size", 96)
-	icon.position = Vector2(size.x * 0.5 - 52.0, size.y * 0.36)
-	icon.pivot_offset = Vector2(52.0, 52.0)
-	icon.scale = Vector2(0.3, 0.3)
+	_play_burst(Color(1.0, 0.72, 0.12, 0.45))
+	var icon := TextureRect.new()
+	icon.texture = ArcadeTheme.get_art("elder_dragon")
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	icon.size = Vector2(180.0, 180.0)
+	icon.position = Vector2(size.x * 0.5 - 90.0, size.y * 0.14)
+	icon.pivot_offset = Vector2(90.0, 90.0)
+	icon.scale = Vector2(0.35, 0.35)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(icon)
 	var tw := create_tween()
-	tw.tween_property(icon, "scale", Vector2(1.5, 1.5), 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(icon, "modulate:a", 0.0, 0.55).set_delay(0.18)
+	tw.tween_property(icon, "scale", Vector2(1.25, 1.25), 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(icon, "modulate:a", 0.0, 0.55).set_delay(0.22)
 	tw.chain().tween_callback(icon.queue_free)
 
 func _play_meteors(waves: int) -> void:
-	_play_burst(Color(0.65, 0.35, 1.0, 0.5))
+	_play_burst(Color(0.65, 0.35, 1.0, 0.45))
 	for i in range(waves * 2):
 		var m := Label.new()
 		m.text = "☄️"
 		m.add_theme_font_size_override("font_size", 42)
-		var tx := size.x * randf_range(0.18, 0.72)
-		var ty := size.y * randf_range(0.24, 0.44)
+		var tx := size.x * randf_range(0.45, 0.85)
+		var ty := size.y * randf_range(0.12, 0.30)
 		m.position = Vector2(tx + 120.0, ty - 140.0)
 		add_child(m)
 		var tw := create_tween()

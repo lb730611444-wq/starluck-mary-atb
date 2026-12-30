@@ -1,11 +1,48 @@
 class_name ArcadeTheme
 extends RefCounted
-## Mobile-First Neon Arcade Theme + Bundled Traditional Chinese & Color Emoji Font Chain
+## Langrisser V-Inspired Royal Gilded Fantasy SRPG Theme + Bundled Art & Traditional Chinese Font Loader
 
 const FONT_PATH := "res://assets/fonts/NotoSansTC-Bold.otf"
 
+const ART_MAP := {
+	"bg_lobby": "res://assets/art/bg_lobby.jpg",
+	"bg_battlefield": "res://assets/art/bg_battlefield.jpg",
+	"hero_lord": "res://assets/art/hero_lord.jpg",
+	"shield_guard": "res://assets/art/shield_guard.jpg",
+	"paladin": "res://assets/art/paladin.jpg",
+	"archer": "res://assets/art/archer.jpg",
+	"assassin": "res://assets/art/assassin.jpg",
+	"pyro_mage": "res://assets/art/pyro_mage.jpg",
+	"cleric": "res://assets/art/cleric.jpg",
+	"venom_ranger": "res://assets/art/venom_ranger.jpg",
+	"dragon_rider": "res://assets/art/elder_dragon.jpg",
+	"elder_dragon": "res://assets/art/elder_dragon.jpg",
+	"goblin_squad": "res://assets/art/orc_sapper.jpg",
+	"orc_sapper": "res://assets/art/orc_sapper.jpg",
+	"gold_taxman": "res://assets/art/orc_sapper.jpg",
+	"frost_lich": "res://assets/art/frost_lich.jpg",
+	"thorn_golem": "res://assets/art/thorn_golem.jpg",
+	"elite_warden": "res://assets/art/thorn_golem.jpg",
+	"boss_citadel": "res://assets/art/boss_citadel.jpg",
+	"hero_art": "res://assets/art/hero_art.jpg",
+	"lucky_train": "res://assets/art/lucky_train.jpg",
+	"war_horn": "res://assets/art/war_horn.jpg",
+	"supply_crate": "res://assets/art/supply_crate.jpg"
+}
+
 static var _cached_theme: Theme = null
 static var _cached_font: Font = null
+static var _tex_cache: Dictionary = {}
+
+static func get_art(key: String) -> Texture2D:
+	if _tex_cache.has(key):
+		return _tex_cache[key]
+	var path: String = str(ART_MAP.get(key, ""))
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return null
+	var tex := load(path) as Texture2D
+	_tex_cache[key] = tex
+	return tex
 
 static func get_font() -> Font:
 	if _cached_font != null:
@@ -32,42 +69,41 @@ static func build_theme() -> Theme:
 		return _cached_theme
 
 	var t := Theme.new()
-	var f := get_font()
-	t.default_font = f
+	t.default_font = get_font()
 	t.default_font_size = 18
 
-	# Base PanelContainer style
-	var panel_sb := make_box(Color("#121a33"), Color("#2c3c6e"), 14, 2, 10)
-	t.set_stylebox("panel", "PanelContainer", panel_sb)
+	# Ornate Royal Navy & Gilded Gold Base Panel
+	t.set_stylebox("panel", "PanelContainer", make_box(Color("#0c152ce8"), Color("#cfa348"), 10, 2, 8))
 
-	# Base Button styles
-	t.set_stylebox("normal", "Button", make_box(Color("#1c274d"), Color("#3e5394"), 12, 2, 10))
-	t.set_stylebox("hover", "Button", make_box(Color("#253466"), Color("#60a5fa"), 12, 2, 10))
-	t.set_stylebox("pressed", "Button", make_box(Color("#131c38"), Color("#fbbf24"), 12, 2, 10))
-	t.set_stylebox("disabled", "Button", make_box(Color("#141929"), Color("#262f47"), 12, 1, 10))
-	t.set_color("font_color", "Button", Color("#f8fafc"))
+	# Embossed Langrisser-style Royal Buttons
+	t.set_stylebox("normal", "Button", make_box(Color("#15254cf0"), Color("#c89b3c"), 10, 2, 8))
+	t.set_stylebox("hover", "Button", make_box(Color("#1f3770f5"), Color("#f5d77f"), 10, 2, 8))
+	t.set_stylebox("pressed", "Button", make_box(Color("#0d1936f5"), Color("#fff0b3"), 10, 2, 8))
+	t.set_stylebox("disabled", "Button", make_box(Color("#121724d8"), Color("#3e465c"), 10, 1, 8))
+	t.set_color("font_color", "Button", Color("#fbf3dc"))
 	t.set_color("font_hover_color", "Button", Color("#ffffff"))
 	t.set_color("font_pressed_color", "Button", Color("#fde68a"))
-	t.set_color("font_disabled_color", "Button", Color("#64748b"))
+	t.set_color("font_disabled_color", "Button", Color("#76829e"))
 
-	# Labels
-	t.set_color("font_color", "Label", Color("#f1f5f9"))
+	t.set_color("font_color", "Label", Color("#fbf3dc"))
+	t.set_color("font_outline_color", "Label", Color("#070b18"))
+	t.set_constant("outline_size", "Label", 3)
 
-	# ProgressBar
-	var pb_bg := make_box(Color("#0c1226"), Color("#2c3c6e"), 8, 1, 0)
-	var pb_fill := make_box(Color("#f59e0b"), Color("#fde68a"), 8, 1, 0)
-	t.set_stylebox("background", "ProgressBar", pb_bg)
-	t.set_stylebox("fill", "ProgressBar", pb_fill)
+	t.set_stylebox("background", "ProgressBar", make_box(Color("#070c1be8"), Color("#7a5c22"), 6, 1, 0))
+	t.set_stylebox("fill", "ProgressBar", make_box(Color("#e6a825"), Color("#fff0b3"), 6, 1, 0))
 
 	_cached_theme = t
 	return _cached_theme
 
-static func make_box(bg: Color, border: Color, radius: int = 12, border_w: int = 2, pad: int = 8) -> StyleBoxFlat:
+static func make_box(bg: Color, border: Color, radius: int = 10, border_w: int = 2, pad: int = 8) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(border_w)
 	sb.set_corner_radius_all(radius)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	sb.shadow_size = 4
+	sb.shadow_offset = Vector2(0, 2)
 	if pad > 0:
 		sb.content_margin_left = pad
 		sb.content_margin_right = pad
@@ -75,68 +111,82 @@ static func make_box(bg: Color, border: Color, radius: int = 12, border_w: int =
 		sb.content_margin_bottom = pad
 	return sb
 
+static func make_portrait(art_key: String, sz: Vector2, border_col: Color = Color("#e6b84c"), border_w: int = 2) -> PanelContainer:
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = sz
+	var sb := make_box(Color("#090f20"), border_col, 8, border_w, 2)
+	frame.add_theme_stylebox_override("panel", sb)
+	var tr := TextureRect.new()
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tr.texture = get_art(art_key)
+	frame.add_child(tr)
+	return frame
+
 static func style_button(btn: Button, kind: String) -> void:
 	match kind:
 		"gold":
-			btn.add_theme_stylebox_override("normal", make_box(Color("#d97706"), Color("#fde68a"), 14, 2, 10))
-			btn.add_theme_stylebox_override("hover", make_box(Color("#f59e0b"), Color("#fef3c7"), 14, 2, 10))
-			btn.add_theme_stylebox_override("pressed", make_box(Color("#b45309"), Color("#ffffff"), 14, 2, 10))
+			btn.add_theme_stylebox_override("normal", make_box(Color("#b87314"), Color("#fce181"), 12, 3, 8))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#d98b1e"), Color("#fff7cc"), 12, 3, 8))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#8c5308"), Color("#ffffff"), 12, 3, 8))
 			btn.add_theme_color_override("font_color", Color("#fffbeb"))
 		"emerald":
-			btn.add_theme_stylebox_override("normal", make_box(Color("#059669"), Color("#6ee7b7"), 14, 2, 10))
-			btn.add_theme_stylebox_override("hover", make_box(Color("#10b981"), Color("#a7f3d0"), 14, 2, 10))
-			btn.add_theme_stylebox_override("pressed", make_box(Color("#047857"), Color("#ffffff"), 14, 2, 10))
-			btn.add_theme_color_override("font_color", Color("#ecfdf5"))
+			btn.add_theme_stylebox_override("normal", make_box(Color("#136647"), Color("#e6c465"), 12, 2, 8))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#19855c"), Color("#fce181"), 12, 2, 8))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#0c4530"), Color("#ffffff"), 12, 2, 8))
+			btn.add_theme_color_override("font_color", Color("#f2fff9"))
 		"cyan":
-			btn.add_theme_stylebox_override("normal", make_box(Color("#0e3a5c"), Color("#38bdf8"), 12, 2, 6))
-			btn.add_theme_stylebox_override("hover", make_box(Color("#155e75"), Color("#7dd3fc"), 12, 2, 6))
-			btn.add_theme_stylebox_override("pressed", make_box(Color("#082f49"), Color("#fde047"), 12, 2, 6))
-			btn.add_theme_color_override("font_color", Color("#e0f2fe"))
+			btn.add_theme_stylebox_override("normal", make_box(Color("#143563f0"), Color("#d4a84b"), 10, 2, 6))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#1d4a87f5"), Color("#fae087"), 10, 2, 6))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#0c2345f5"), Color("#ffffff"), 10, 2, 6))
+			btn.add_theme_color_override("font_color", Color("#f5f9ff"))
 		"violet":
-			btn.add_theme_stylebox_override("normal", make_box(Color("#581c87"), Color("#d8b4fe"), 14, 2, 10))
-			btn.add_theme_stylebox_override("hover", make_box(Color("#7e22ce"), Color("#f3e8ff"), 14, 2, 10))
-			btn.add_theme_stylebox_override("pressed", make_box(Color("#3b0764"), Color("#fde047"), 14, 2, 10))
-			btn.add_theme_color_override("font_color", Color("#faf5ff"))
+			btn.add_theme_stylebox_override("normal", make_box(Color("#4c1d73f0"), Color("#f0c869"), 12, 2, 8))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#662999f5"), Color("#fff0b3"), 12, 2, 8))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#32114df5"), Color("#ffffff"), 12, 2, 8))
+			btn.add_theme_color_override("font_color", Color("#fdf4ff"))
 		"crimson":
-			btn.add_theme_stylebox_override("normal", make_box(Color("#7f1d1d"), Color("#fda4af"), 14, 2, 10))
-			btn.add_theme_stylebox_override("hover", make_box(Color("#991b1b"), Color("#fecdd3"), 14, 2, 10))
-			btn.add_theme_stylebox_override("pressed", make_box(Color("#450a0a"), Color("#ffffff"), 14, 2, 10))
-			btn.add_theme_color_override("font_color", Color("#fff1f2"))
+			btn.add_theme_stylebox_override("normal", make_box(Color("#871928f0"), Color("#f0b85b"), 12, 2, 8))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#a82032f5"), Color("#ffe49e"), 12, 2, 8))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#5c0f19f5"), Color("#ffffff"), 12, 2, 8))
+			btn.add_theme_color_override("font_color", Color("#fff5f5"))
 		"tab_active":
-			btn.add_theme_stylebox_override("normal", make_box(Color("#2563eb"), Color("#93c5fd"), 10, 2, 6))
-			btn.add_theme_color_override("font_color", Color("#ffffff"))
+			btn.add_theme_stylebox_override("normal", make_box(Color("#9e2030"), Color("#fce181"), 10, 2, 6))
+			btn.add_theme_color_override("font_color", Color("#fffbeb"))
 		"tab_idle":
-			btn.add_theme_stylebox_override("normal", make_box(Color("#162040"), Color("#33417a"), 10, 1, 6))
-			btn.add_theme_color_override("font_color", Color("#cbd5e1"))
+			btn.add_theme_stylebox_override("normal", make_box(Color("#0f1c3be0"), Color("#735a2b"), 10, 1, 6))
+			btn.add_theme_color_override("font_color", Color("#d6ceb8"))
 
 static func style_bar(bar: ProgressBar, fill_col: Color, border_col: Color) -> void:
-	bar.add_theme_stylebox_override("background", make_box(Color("#090e1f"), Color("#263566"), 8, 1, 0))
-	bar.add_theme_stylebox_override("fill", make_box(fill_col, border_col, 8, 1, 0))
+	bar.add_theme_stylebox_override("background", make_box(Color("#070b18e6"), Color("#5c4720"), 5, 1, 0))
+	bar.add_theme_stylebox_override("fill", make_box(fill_col, border_col, 5, 1, 0))
 
-static func style_wheel_slot(btn: Button, def_id: String, is_cursor: bool, is_frozen: bool) -> void:
-	var bg := Color("#182347")
-	var bd := Color("#3b4d8a")
+static func style_wheel_frame(panel: PanelContainer, def_id: String, is_cursor: bool, is_frozen: bool) -> void:
+	var bg := Color("#121e3e")
+	var bd := Color("#997430")
 	if def_id == "hero_art":
-		bg = Color("#4c1d95")
+		bg = Color("#3b1a6e")
 		bd = Color("#facc15")
 	elif def_id == "boss_bomb":
-		bg = Color("#5f1018")
+		bg = Color("#5e101c")
 		bd = Color("#fb7185")
 	elif def_id in ["lucky_train", "supply_crate", "war_horn"]:
-		bg = Color("#422006")
-		bd = Color("#f59e0b")
+		bg = Color("#4a2d0a")
+		bd = Color("#f5c249")
 	elif def_id == "blank_gear":
-		bg = Color("#11172a")
-		bd = Color("#283457")
+		bg = Color("#0c1121")
+		bd = Color("#39435e")
 	if is_frozen:
 		bg = Color("#0c4a6e")
 		bd = Color("#7dd3fc")
 	if is_cursor:
-		bg = bg.lightened(0.28)
-		bd = Color("#fde047")
-	var sb := make_box(bg, bd, 10, 3 if is_cursor else 2, 2)
-	btn.add_theme_stylebox_override("normal", sb)
-	btn.add_theme_stylebox_override("hover", sb)
-	btn.add_theme_stylebox_override("pressed", sb)
-	btn.add_theme_stylebox_override("disabled", sb)
-	btn.add_theme_color_override("font_color", Color("#fef08a") if is_cursor else Color("#f8fafc"))
+		bg = Color("#7a520b")
+		bd = Color("#fff08a")
+	var sb := make_box(bg, bd, 8, 4 if is_cursor else 2, 2)
+	if is_cursor:
+		sb.shadow_color = Color(1.0, 0.85, 0.25, 0.85)
+		sb.shadow_size = 10
+		sb.shadow_offset = Vector2.ZERO
+	panel.add_theme_stylebox_override("panel", sb)
