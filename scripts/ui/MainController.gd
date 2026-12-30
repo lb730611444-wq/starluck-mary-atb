@@ -727,22 +727,25 @@ func _enter_map_node(ntype: String) -> void:
 # 3. 3-ZONE SPACIOUS 9:16 BATTLE SCREEN (TOP STAGE + MIDDLE WHEEL + BOTTOM THUMB)
 # ==============================================================================
 func _build_battle_ui() -> void:
-	# --- ZONE 1: TOP FULL-WIDTH 2D BATTLEFIELD STAGE (~400px) ---
+	# --- ZONE 1: TOP FULL-WIDTH 2D BATTLEFIELD STAGE ---
 	var stage_panel := PanelContainer.new()
-	stage_panel.custom_minimum_size = Vector2(0, 395)
+	stage_panel.custom_minimum_size = Vector2(0, 340)
 	stage_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage_panel.size_flags_stretch_ratio = 1.05
+	stage_panel.size_flags_stretch_ratio = 1.0
+	stage_panel.clip_contents = true
 	stage_panel.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#090f20"), Color("#cfa348"), 12, 2, 0))
 	battle_view.add_child(stage_panel)
 
 	var stage_root := Control.new()
 	stage_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage_root.clip_contents = true
 	stage_panel.add_child(stage_root)
 
 	var stage_bg := TextureRect.new()
 	stage_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	stage_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	stage_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	stage_bg.clip_contents = true
 	stage_bg.texture = ArcadeTheme.get_art("bg_battlefield")
 	stage_root.add_child(stage_bg)
 

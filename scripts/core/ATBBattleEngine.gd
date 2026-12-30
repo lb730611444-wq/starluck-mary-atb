@@ -36,10 +36,10 @@ var master_atb: float = 0.0
 var equip_bonuses: Dictionary = {}
 
 var army_cap: int = 5
-var army: Array[Dictionary] = []
+var army: Array = []
 var waves: Array = []
 var wave_idx: int = 0
-var enemies: Array[Dictionary] = []
+var enemies: Array = []
 var target_idx: int = 0
 var next_uid: int = 1
 
@@ -172,8 +172,8 @@ func _process(delta: float) -> void:
 	poison_timer += dt
 	if poison_timer >= 2.8:
 		poison_timer = 0.0
-		for i in range(enemies.size()):
-			var en := enemies[i]
+		for i: int in range(enemies.size()):
+			var en: Dictionary = enemies[i]
 			if en["hp"] > 0 and en["poison"] > 0:
 				_damage_enemy(i, en["poison"], true)
 				en["poison"] = maxi(0, en["poison"] - 1)
@@ -279,7 +279,7 @@ func get_alive_target_idx(lowest_hp: bool = false) -> int:
 func _damage_enemy(idx: int, dmg: int, pierce: bool = false) -> void:
 	if idx < 0 or idx >= enemies.size():
 		return
-	var en := enemies[idx]
+	var en: Dictionary = enemies[idx]
 	if en["hp"] <= 0:
 		return
 	var rem := dmg
@@ -432,7 +432,7 @@ func _enemy_hit(en: Dictionary, dmg: int) -> void:
 	if tp > 0 and en["hp"] > 0:
 		en["poison"] += tp
 	if not army.is_empty():
-		var target := army[0]
+		var target: Dictionary = army[0]
 		for u in army:
 			if u["cat"] == "front":
 				target = u

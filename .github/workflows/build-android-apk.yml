@@ -75,11 +75,17 @@ jobs:
             'export/android/debug_keystore_pass = "android"' \
             > "$HOME/.config/godot/editor_settings-4.3.tres"
 
-      - name: Import project & Export Android APK
+      - name: Import project, Run Smoke Test & Export Android APK
         run: |
           set -e
           mkdir -p builds/android
-          godot --headless --path . --import || true
+          godot --headless --path . --import --quit || true
+          godot --headless --path . res://tools/smoke_test.tscn 2>&1 | tee smoke.log
+          grep -q "ALL SMOKE TESTS PASSED!" smoke.log
+          if grep -q "SCRIPT ERROR:" smoke.log; then
+            echo "Found GDScript runtime/parse errors!"
+            exit 1
+          fi
           godot --headless --path . --export-debug "${EXPORT_PRESET}" "${APK_PATH}"
           ls -lh "${APK_PATH}"
 

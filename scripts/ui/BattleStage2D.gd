@@ -102,7 +102,8 @@ func _enemy_pos(ei: int, en: Dictionary) -> Vector2:
 	var h := maxf(200.0, size.y)
 	var dist := clampi(int(en.get("dist", 2)), 0, 3)
 	# Enemies physically march closer toward our army as dist drops 3 -> 0
-	var dist_x := [0.56, 0.65, 0.76, 0.85][dist]
+	var dist_xs: Array[float] = [0.56, 0.65, 0.76, 0.85]
+	var dist_x: float = dist_xs[dist]
 	var cnt := maxi(1, engine.enemies.size())
 	var t := (float(ei) + 0.5) / float(cnt)
 	var row_y := lerpf(h * 0.44, h * 0.84, t)
