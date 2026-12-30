@@ -643,8 +643,8 @@ func _spin_wheel(is_train: bool) -> void:
 	engine.spinning = false
 	var queue: Array[int] = engine.wheel.get_contiguous_combo(engine.wheel.cursor_idx)
 	if is_train:
-		for k in [1, 2]:
-			var ti := (engine.wheel.cursor_idx - k + 16) % 16
+		for k: int in [1, 2]:
+			var ti: int = (engine.wheel.cursor_idx - k + 16) % 16
 			if not (ti in queue):
 				queue.append(ti)
 	engine.resolve_slots(queue)

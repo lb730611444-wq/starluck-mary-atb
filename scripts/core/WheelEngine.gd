@@ -70,14 +70,14 @@ func get_contiguous_combo(center_idx: int) -> Array[int]:
 	if cat in ["blank", "curse", "hero"]:
 		return [center_idx]
 	var out: Array[int] = [center_idx]
-	for d in [1, 2]:
-		var i := (center_idx - d + 16) % 16
+	for d: int in [1, 2]:
+		var i: int = (center_idx - d + 16) % 16
 		if get_slot_category(slots[i]["def_id"]) == cat and not (i in out):
 			out.append(i)
 		else:
 			break
-	for d in [1, 2]:
-		var i := (center_idx + d) % 16
+	for d: int in [1, 2]:
+		var i: int = (center_idx + d) % 16
 		if get_slot_category(slots[i]["def_id"]) == cat and not (i in out):
 			out.append(i)
 		else:
