@@ -1,8 +1,11 @@
 extends Node
 ## Versioned Meta-Progression Save Manager (Schema v4.4, Autoload: SaveManager)
+## Handles Hero Talent Tree, Master Equipment Synthesis/Evolution, 8-Gadget Loadout, Units & Machine Upgrades.
 
 const SAVE_PATH := "user://starluck_mary_meta_v4.json"
 const SCHEMA_VERSION := "4.4"
+
+signal meta_changed()
 
 var meta: Dictionary = {}
 
@@ -12,7 +15,7 @@ func _ready() -> void:
 func default_meta() -> Dictionary:
 	return {
 		"meta_schema_version": SCHEMA_VERSION,
-		"tokens": 30,
+		"tokens": 60,
 		"difficulty": "normal",
 		"selected_chassis": "engineer",
 		"unlocked_chassis": { "engineer": true, "twin_train": false, "gambler": false },
@@ -29,6 +32,7 @@ func default_meta() -> Dictionary:
 		"hero_talents": { "root": 1, "sword_1": 0, "sword_2": 0, "sword_ult": 0, "dragon_1": 0, "dragon_2": 0, "dragon_ult": 0, "meteor_1": 0, "meteor_2": 0, "meteor_ult": 0 },
 		"active_hero_branch": "",
 		"machine": { "coin_gen": 0, "castle_hp": 0, "nudge_kit": 0, "army_cap": 0, "token_boost": 0 },
+		"equip_uid_next": 10,
 		"equipped": { "weapon": 1, "armor": null, "accessory": null },
 		"equip_bag": [
 			{ "uid": 1, "def_id": "iron_sword", "tier": 1 },
@@ -50,3 +54,290 @@ func save_meta() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(meta, "\t"))
+	emit_signal("meta_changed")
+
+func reset_meta() -> void:
+	meta = default_meta()
+	save_meta()
+
+# --- Hero Talent Tree ---
+func get_talent_cost(node_id: String) -> int:
+	var n: Dictionary = GameData.hero_talents.get(node_id, {})
+	if n.is_empty():
+		return 999
+	var cur_lv: int = int(meta["hero_talents"].get(node_id, 0))
+	var paid := maxi(0, cur_lv - 1) if node_id == "root" else cur_lv
+	return int(n.get("base_cost", 12)) + paid * int(n.get("step_cost", 0))
+
+func is_talent_prereq_met(node_id: String) -> bool:
+	var n: Dictionary = GameData.hero_talents.get(node_id, {})
+	var req = n.get("req", null)
+	if req == null or String(req).is_empty():
+		return true
+	return int(meta["hero_talents"].get(String(req), 0)) >= 1
+
+func get_active_hero_branch() -> String:
+	var ht: Dictionary = meta["hero_talents"]
+	var br: String = str(meta.get("active_hero_branch", ""))
+	if not br.is_empty() and int(ht.get(br + "_ult", 0)) >= 1:
+		return br
+	for k in ["sword", "dragon", "meteor"]:
+		if int(ht.get(k + "_ult", 0)) >= 1:
+			return k
+	return "base"
+
+func upgrade_hero_talent(node_id: String) -> bool:
+	var n: Dictionary = GameData.hero_talents.get(node_id, {})
+	if n.is_empty() or not is_talent_prereq_met(node_id):
+		return false
+	var cur_lv: int = int(meta["hero_talents"].get(node_id, 0))
+	if cur_lv >= int(n.get("max_lv", 1)):
+		return false
+	var cost := get_talent_cost(node_id)
+	if int(meta["tokens"]) < cost:
+		return false
+	meta["tokens"] = int(meta["tokens"]) - cost
+	meta["hero_talents"][node_id] = cur_lv + 1
+	if bool(n.get("capstone", false)):
+		meta["active_hero_branch"] = str(n.get("branch", ""))
+		AudioManager.play_sfx("hero_ult")
+	else:
+		AudioManager.play_sfx("summon")
+	save_meta()
+	return true
+
+func respec_hero_talents() -> int:
+	var refund := 0
+	for nid in GameData.hero_talents.keys():
+		var n: Dictionary = GameData.hero_talents[nid]
+		var cur_lv: int = int(meta["hero_talents"].get(nid, 0))
+		var start_lv := 1 if nid == "root" else 0
+		for lv in range(start_lv, cur_lv):
+			var paid := maxi(0, lv - 1) if nid == "root" else lv
+			refund += int(n.get("base_cost", 12)) + paid * int(n.get("step_cost", 0))
+		meta["hero_talents"][nid] = start_lv
+	meta["active_hero_branch"] = ""
+	meta["tokens"] = int(meta["tokens"]) + refund
+	AudioManager.play_sfx("coin")
+	save_meta()
+	return refund
+
+# --- Master Equipment + Synthesis + Evolution ---
+func get_master_equip_bonuses() -> Dictionary:
+	var sum := { "ally_atk": 0, "ally_spd_pct": 0, "castle_hp": 0, "coin_per_sec": 0.0, "ult_charge_pct": 0, "thorns_poison": 0, "spin_discount": 0, "kill_ult_boost": 0, "evo_skills": [] }
+	var tier_mults := { 1: 1.0, 2: 1.6, 3: 2.35, 4: 3.3, 5: 4.5 }
+	for slot in ["weapon", "armor", "accessory"]:
+		var uid = meta["equipped"].get(slot, null)
+		if uid == null:
+			continue
+		var item := _find_equip(int(uid))
+		if item.is_empty():
+			continue
+		var def: Dictionary = GameData.equipment.get(item["def_id"], {})
+		if def.is_empty():
+			continue
+		var mult: float = 1.0 if bool(def.get("is_evo", false)) else float(tier_mults.get(int(item["tier"]), 1.0))
+		for k in def.get("stats", {}).keys():
+			var v = def["stats"][k]
+			if k == "coin_per_sec":
+				sum[k] = float(sum[k]) + float(v) * mult
+			else:
+				sum[k] = int(sum[k]) + int(round(float(v) * mult))
+		if def.has("evo_skill"):
+			sum["evo_skills"].append(str(def["evo_skill"]))
+	return sum
+
+func _find_equip(uid: int) -> Dictionary:
+	for it in meta["equip_bag"]:
+		if int(it["uid"]) == uid:
+			return it
+	return {}
+
+func grant_random_equip(tier: int = 1) -> Dictionary:
+	var pool: Array[String] = []
+	for k in GameData.equipment.keys():
+		if bool(GameData.equipment[k].get("base_drop", false)):
+			pool.append(k)
+	var def_id: String = pool[randi() % pool.size()]
+	var uid := int(meta.get("equip_uid_next", 10))
+	meta["equip_uid_next"] = uid + 1
+	var item := { "uid": uid, "def_id": def_id, "tier": tier }
+	meta["equip_bag"].append(item)
+	save_meta()
+	return item
+
+func forge_chest(count: int = 1) -> Array:
+	var cost := 15 if count == 1 else 40
+	if int(meta["tokens"]) < cost:
+		return []
+	meta["tokens"] = int(meta["tokens"]) - cost
+	var out := []
+	for k in range(count):
+		var tier := 2 if (randf() < (0.55 if count == 3 and k == 2 else 0.25)) else 1
+		out.append(grant_random_equip(tier))
+	AudioManager.play_sfx("jackpot")
+	return out
+
+func toggle_equip_item(uid: int) -> void:
+	var item := _find_equip(uid)
+	if item.is_empty():
+		return
+	var slot: String = str(GameData.equipment[item["def_id"]]["slot"])
+	if meta["equipped"].get(slot) == uid:
+		meta["equipped"][slot] = null
+	else:
+		meta["equipped"][slot] = uid
+	AudioManager.play_sfx("summon")
+	save_meta()
+
+func merge_same_equipment(def_id: String, tier: int) -> bool:
+	if tier >= 4:
+		return false
+	var matches: Array = []
+	for it in meta["equip_bag"]:
+		if it["def_id"] == def_id and int(it["tier"]) == tier:
+			matches.append(it)
+	if matches.size() < 2:
+		return false
+	var keep: Dictionary = matches[0]
+	var sac: Dictionary = matches[1]
+	keep["tier"] = tier + 1
+	var slot: String = str(GameData.equipment[def_id]["slot"])
+	if meta["equipped"].get(slot) == int(sac["uid"]):
+		meta["equipped"][slot] = int(keep["uid"])
+	meta["equip_bag"].erase(sac)
+	AudioManager.play_sfx("jackpot")
+	save_meta()
+	return true
+
+func evolve_equipment(recipe_id: String) -> bool:
+	for rec in GameData.equip_evolutions:
+		if rec["id"] != recipe_id:
+			continue
+		var need: Array = rec["need"]
+		var min_t: int = int(rec.get("min_tier", 2))
+		var a: Dictionary = {}
+		var b: Dictionary = {}
+		for it in meta["equip_bag"]:
+			if a.is_empty() and it["def_id"] == need[0] and int(it["tier"]) >= min_t:
+				a = it
+			elif b.is_empty() and it["def_id"] == need[1] and int(it["tier"]) >= min_t and (a.is_empty() or int(it["uid"]) != int(a["uid"])):
+				b = it
+		if a.is_empty() or b.is_empty():
+			return false
+		for s in ["weapon", "armor", "accessory"]:
+			if meta["equipped"].get(s) == int(a["uid"]) or meta["equipped"].get(s) == int(b["uid"]):
+				meta["equipped"][s] = null
+		meta["equip_bag"].erase(a)
+		meta["equip_bag"].erase(b)
+		var uid := int(meta.get("equip_uid_next", 10))
+		meta["equip_uid_next"] = uid + 1
+		var res_id: String = str(rec["result"])
+		meta["equip_bag"].append({ "uid": uid, "def_id": res_id, "tier": 5 })
+		meta["equipped"][str(GameData.equipment[res_id]["slot"])] = uid
+		AudioManager.play_sfx("hero_ult")
+		save_meta()
+		return true
+	return false
+
+# --- 8 Gadgets Codex & Loadout ---
+func unlock_or_upgrade_gadget(gid: String) -> bool:
+	var g: Dictionary = GameData.gadgets.get(gid, {})
+	if g.is_empty():
+		return false
+	if not bool(meta["unlocked_gadgets"].get(gid, false)):
+		var ucost := int(g.get("unlock_cost", 20))
+		if int(meta["tokens"]) < ucost:
+			return false
+		meta["tokens"] = int(meta["tokens"]) - ucost
+		meta["unlocked_gadgets"][gid] = true
+		meta["gadget_levels"][gid] = 1
+		if meta["equipped_gadgets"].size() < 5 and not (gid in meta["equipped_gadgets"]):
+			meta["equipped_gadgets"].append(gid)
+		AudioManager.play_sfx("jackpot")
+		save_meta()
+		return true
+	var lv := int(meta["gadget_levels"].get(gid, 1))
+	if lv >= int(g.get("max_lv", 3)):
+		return false
+	var cost := int(g.get("upg_base", 14)) + (lv - 1) * int(g.get("upg_step", 16))
+	if int(meta["tokens"]) < cost:
+		return false
+	meta["tokens"] = int(meta["tokens"]) - cost
+	meta["gadget_levels"][gid] = lv + 1
+	AudioManager.play_sfx("summon")
+	save_meta()
+	return true
+
+func toggle_equip_gadget(gid: String) -> void:
+	if not bool(meta["unlocked_gadgets"].get(gid, false)):
+		return
+	var eq: Array = meta["equipped_gadgets"]
+	if gid in eq:
+		if eq.size() > 1:
+			eq.erase(gid)
+	else:
+		if eq.size() >= 5:
+			eq.pop_front()
+		eq.append(gid)
+	AudioManager.play_sfx("summon")
+	save_meta()
+
+# --- Units & Machine ---
+func upgrade_unit(uid: String) -> bool:
+	var u: Dictionary = GameData.units.get(uid, {})
+	if u.is_empty():
+		return false
+	if not bool(meta["unlocked_units"].get(uid, false)):
+		var uc := int(u.get("unlock_cost", 40))
+		if int(meta["tokens"]) < uc:
+			return false
+		meta["tokens"] = int(meta["tokens"]) - uc
+		meta["unlocked_units"][uid] = true
+		meta["unit_levels"][uid] = 1
+		AudioManager.play_sfx("jackpot")
+		save_meta()
+		return true
+	var lv := int(meta["unit_levels"].get(uid, 1))
+	if lv >= 5:
+		return false
+	var cost := 12 + (lv - 1) * 14
+	if int(meta["tokens"]) < cost:
+		return false
+	meta["tokens"] = int(meta["tokens"]) - cost
+	meta["unit_levels"][uid] = lv + 1
+	AudioManager.play_sfx("summon")
+	save_meta()
+	return true
+
+func upgrade_machine(mid: String, base_cost: int, step_cost: int, max_lv: int) -> bool:
+	var lv := int(meta["machine"].get(mid, 0))
+	if lv >= max_lv:
+		return false
+	var cost := base_cost + lv * step_cost
+	if int(meta["tokens"]) < cost:
+		return false
+	meta["tokens"] = int(meta["tokens"]) - cost
+	meta["machine"][mid] = lv + 1
+	AudioManager.play_sfx("summon")
+	save_meta()
+	return true
+
+func settle_run(mode: String, floor_reached: int, battles_won: int, won: bool, daily_key: String = "") -> int:
+	var diff: Dictionary = GameData.config.get("difficulties", {}).get(str(meta.get("difficulty", "normal")), { "token_mult": 1.0 })
+	var base := floor_reached * 10 + battles_won * 6 + (45 if won else 0)
+	var earned := int(round(float(base) * (1.0 + float(meta["machine"].get("token_boost", 0)) * 0.25) * float(diff.get("token_mult", 1.0))))
+	meta["tokens"] = int(meta["tokens"]) + earned
+	meta["runs_played"] = int(meta["runs_played"]) + 1
+	if won:
+		meta["runs_won"] = int(meta["runs_won"]) + 1
+	if floor_reached > int(meta["best_floor"]):
+		meta["best_floor"] = floor_reached
+	if mode == "endless" and floor_reached > int(meta.get("best_endless_floor", 0)):
+		meta["best_endless_floor"] = floor_reached
+	if mode == "daily" and not daily_key.is_empty():
+		var score := floor_reached * 100 + battles_won * 50 + (300 if won else 0)
+		if score > int(meta["daily_best"].get(daily_key, 0)):
+			meta["daily_best"][daily_key] = score
+	save_meta()
+	return earned

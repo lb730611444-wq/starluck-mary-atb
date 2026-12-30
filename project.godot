@@ -1,12 +1,12 @@
 ; Engine configuration file.
-; Starluck Mary ATB — Cross-Platform Godot 4.3+ Project Skeleton
+; Starluck Mary ATB — Mobile-First Cross-Platform Godot 4.3+ Project
 
 config_version=5
 
 [application]
 
 config/name="Starluck Mary ATB"
-config/description="Little Mary Wheel x Real-Time ATB Summoning Roguelite"
+config/description="Little Mary Wheel x Real-Time ATB Summoning Roguelite (Mobile-First 9:16)"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 
@@ -24,6 +24,10 @@ window/size/mode=0
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
 
 [rendering]
 

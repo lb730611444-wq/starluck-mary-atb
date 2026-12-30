@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/MainController.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/core/ATBBattleEngine.gd" id="2_atb"]
 [ext_resource type="Script" path="res://scripts/ui/VFXLayer.gd" id="3_vfx"]
 [ext_resource type="Script" path="res://scripts/ui/ResponsiveLayout.gd" id="4_resp"]
+[ext_resource type="Script" path="res://scripts/ui/MobileSafeArea.gd" id="5_safe"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -23,32 +24,36 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("4_resp")
-left_sidebar = NodePath("../Columns/LeftSidebar")
-right_sidebar = NodePath("../Columns/RightSidebar")
+left_sidebar = NodePath("../SafeArea/Columns/LeftSidebar")
+right_sidebar = NodePath("../SafeArea/Columns/RightSidebar")
 
 [node name="ATBBattleEngine" type="Node" parent="."]
 script = ExtResource("2_atb")
 
-[node name="Columns" type="HBoxContainer" parent="."]
+[node name="SafeArea" type="MarginContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+script = ExtResource("5_safe")
+
+[node name="Columns" type="HBoxContainer" parent="SafeArea"]
+layout_mode = 2
 alignment = 1
 
-[node name="LeftSidebar" type="PanelContainer" parent="Columns"]
+[node name="LeftSidebar" type="PanelContainer" parent="SafeArea/Columns"]
 visible = false
 custom_minimum_size = Vector2(260, 0)
 layout_mode = 2
 
-[node name="CenterMachine" type="PanelContainer" parent="Columns"]
+[node name="CenterMachine" type="PanelContainer" parent="SafeArea/Columns"]
 custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="RightSidebar" type="PanelContainer" parent="Columns"]
+[node name="RightSidebar" type="PanelContainer" parent="SafeArea/Columns"]
 visible = false
 custom_minimum_size = Vector2(260, 0)
 layout_mode = 2

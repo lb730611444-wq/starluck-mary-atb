@@ -1,6 +1,8 @@
 .godot/
 *.import
-export_presets.cfg
+builds/
+*.keystore
+*.jks
 .DS_Store
 __pycache__/
 *.pyc

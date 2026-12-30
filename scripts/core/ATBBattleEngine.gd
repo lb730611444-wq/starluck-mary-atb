@@ -1,8 +1,8 @@
 class_name ATBBattleEngine
 extends Node
 ## Complete Real-Time ATB Battle Engine (Decoupled from UI via Signals)
-## Drives instant Little Mary spins, 8 Magic Gadgets, 3 Hero Arts (連續劍/召喚龍/流星雨),
-## multi-wave enemies, Boss Rage Ult, Freeze/Tax/Reflect mechanics, and Mythic Fusions.
+## Integrates SaveManager (Hero Talent Tree, Master Equipment + Evo ATB, 8 Gadgets, Unit Levels, Machine),
+## RunManager persistent wheel/HP/gold, AudioManager retro SFX + mobile haptics.
 
 signal state_changed()
 signal battle_log(message: String)
@@ -13,8 +13,9 @@ var wheel: WheelEngine
 var rng: SeededRNG
 
 var floor_num: int = 1
+var node_type: String = "battle" # "battle" | "elite" | "boss"
 var difficulty_id: String = "normal"
-var hero_branch: String = "sword" # "sword" | "dragon" | "meteor"
+var hero_branch: String = "base" # "base" | "sword" | "dragon" | "meteor"
 var bet_cat: String = "front"
 
 var paused: bool = false
@@ -30,6 +31,9 @@ var coin_frac: float = 0.0
 var coin_per_sec: float = 1.6
 var poison_timer: float = 0.0
 
+var master_atb: float = 0.0
+var equip_bonuses: Dictionary = {}
+
 var army_cap: int = 5
 var army: Array[Dictionary] = []
 var waves: Array = []
@@ -41,39 +45,63 @@ var next_uid: int = 1
 var gadgets: Dictionary = {}
 var banner_text: String = "開戰！投幣直接召喚，善用魔導具與主角奧義！"
 
-func start_battle(p_floor: int = 1, p_diff: String = "normal", p_branch: String = "sword", seed_str: String = "") -> void:
+func start_battle(
+	p_floor: int = 1,
+	p_diff: String = "normal",
+	p_branch: String = "",
+	seed_str: String = "",
+	p_wheel: WheelEngine = null,
+	p_castle_hp: int = -1,
+	p_castle_max_hp: int = -1,
+	p_gold: int = -1,
+	p_node_type: String = "battle",
+	p_gadgets_bonus: Dictionary = {}
+) -> void:
 	floor_num = p_floor
 	difficulty_id = p_diff
-	hero_branch = p_branch
+	node_type = p_node_type
+	hero_branch = p_branch if not p_branch.is_empty() else SaveManager.get_active_hero_branch()
 	rng = SeededRNG.new(seed_str)
-	wheel = WheelEngine.new(seed_str)
+	wheel = p_wheel if p_wheel != null else WheelEngine.new(seed_str)
+	wheel.spin_count = 0
+	wheel.clear_all_hazards()
 
-	castle_max_hp = int(GameData.config.get("base_castle_hp", 65))
-	castle_hp = castle_max_hp
-	gold = 24
+	equip_bonuses = SaveManager.get_master_equip_bonuses()
+	var mach: Dictionary = SaveManager.meta.get("machine", {})
+	var base_mhp := int(GameData.config.get("base_castle_hp", 65)) + int(mach.get("castle_hp", 0)) * 12 + int(equip_bonuses.get("castle_hp", 0))
+	castle_max_hp = p_castle_max_hp if p_castle_max_hp > 0 else base_mhp
+	castle_hp = p_castle_hp if p_castle_hp > 0 else castle_max_hp
+	gold = p_gold if p_gold >= 0 else (26 + int(mach.get("coin_gen", 0)) * 2)
+
 	fever = 0
 	coin_frac = 0.0
-	coin_per_sec = float(GameData.config.get("base_coin_per_sec", 1.6))
+	master_atb = 0.0
+	coin_per_sec = float(GameData.config.get("base_coin_per_sec", 1.6)) + float(mach.get("coin_gen", 0)) * 0.22 + float(equip_bonuses.get("coin_per_sec", 0.0))
+	army_cap = 5 + int(mach.get("army_cap", 0))
 	enemy_freeze_timer = 0.0
 	paused = false
 	spinning = false
 
 	army.clear()
-	_init_gadgets()
-	waves = _build_waves(floor_num)
+	_init_gadgets(p_gadgets_bonus)
+	waves = _build_waves(floor_num, node_type)
 	wave_idx = 0
 	enemies = waves[0]
 	target_idx = 0
 	banner_text = "F%d Wave 1/%d 開戰！按完直接召喚不等待！" % [floor_num, waves.size()]
-	emit_signal("battle_log", "⚔️ 第 %d 層開戰（共 %d 波）！" % [floor_num, waves.size()])
+	AudioManager.play_sfx("summon")
+	emit_signal("battle_log", "⚔️ 第 %d 層（%s）開戰，共 %d 波！" % [floor_num, node_type.to_upper(), waves.size()])
 	emit_signal("state_changed")
 
-func _init_gadgets() -> void:
+func _init_gadgets(extra_bonus: Dictionary = {}) -> void:
 	gadgets.clear()
+	var g_lvs: Dictionary = SaveManager.meta.get("gadget_levels", {})
+	var nudge_lv: int = int(SaveManager.meta.get("machine", {}).get("nudge_kit", 0))
 	for gid in GameData.gadgets.keys():
-		gadgets[gid] = int(GameData.gadgets[gid].get("base_charges", 1))
-	gadgets["step_fwd"] = int(gadgets.get("step_fwd", 2)) + 1
-	gadgets["step_back"] = int(gadgets.get("step_back", 2)) + 1
+		var base_c := int(GameData.gadgets[gid].get("base_charges", 1))
+		var lv_bonus := maxi(0, int(g_lvs.get(gid, 1)) - 1)
+		var mach_bonus := nudge_lv if gid in ["step_fwd", "step_back"] else 0
+		gadgets[gid] = base_c + lv_bonus + mach_bonus + int(extra_bonus.get(gid, 0))
 
 func _spawn_enemy(def_id: String, scale: float = 1.0) -> Dictionary:
 	var def: Dictionary = GameData.enemies.get(def_id, {})
@@ -99,13 +127,13 @@ func _spawn_enemy(def_id: String, scale: float = 1.0) -> Dictionary:
 		"pattern": def.get("pattern", [])
 	}
 
-func _build_waves(f: int) -> Array:
-	if f % 6 == 0:
+func _build_waves(f: int, ntype: String) -> Array:
+	if ntype == "boss" or f % 6 == 0:
 		return [
 			[_spawn_enemy("thorn_golem", 0.9), _spawn_enemy("frost_lich", 0.95)],
 			[_spawn_enemy("boss_citadel", 1.0), _spawn_enemy("gold_taxman", 0.95)]
 		]
-	if f % 3 == 0:
+	if ntype == "elite" or f % 3 == 0:
 		return [
 			[_spawn_enemy("frost_lich", 0.95), _spawn_enemy("gold_taxman", 0.95)],
 			[_spawn_enemy("elite_warden", 1.0), _spawn_enemy("orc_sapper", 0.9)]
@@ -116,7 +144,7 @@ func _build_waves(f: int) -> Array:
 	]
 
 func get_current_spin_cost() -> int:
-	return wheel.get_spin_cost(7, 0)
+	return wheel.get_spin_cost(int(GameData.config.get("base_spin_cost", 7)), int(equip_bonuses.get("spin_discount", 0)))
 
 func _process(delta: float) -> void:
 	if paused or enemies.is_empty() or castle_hp <= 0:
@@ -131,6 +159,15 @@ func _process(delta: float) -> void:
 		gold += g
 		dirty = true
 
+	# Master Evolved Equipment ATB Bar
+	var evo_skills: Array = equip_bonuses.get("evo_skills", [])
+	if not evo_skills.is_empty():
+		master_atb += 14.0 * dt
+		if master_atb >= 100.0:
+			master_atb -= 100.0
+			_trigger_master_evo_skills(evo_skills)
+			dirty = true
+
 	poison_timer += dt
 	if poison_timer >= 2.8:
 		poison_timer = 0.0
@@ -141,12 +178,13 @@ func _process(delta: float) -> void:
 				en["poison"] = maxi(0, en["poison"] - 1)
 				dirty = true
 
+	var spd_bonus := 1.0 + float(equip_bonuses.get("ally_spd_pct", 0)) / 100.0
 	for u in army.duplicate():
 		if u["hp"] <= 0:
 			continue
 		if _all_enemies_dead():
 			break
-		u["atb"] += float(u["spd"]) * 29.0 * dt
+		u["atb"] += float(u["spd"]) * spd_bonus * 29.0 * dt
 		if u["atb"] >= 100.0:
 			u["atb"] -= 100.0
 			_execute_ally_action(u)
@@ -169,12 +207,38 @@ func _process(delta: float) -> void:
 				_execute_enemy_action(en)
 				dirty = true
 				if castle_hp <= 0:
+					AudioManager.play_sfx("fail")
 					emit_signal("state_changed")
 					emit_signal("battle_ended", false)
 					return
 
 	if dirty:
 		emit_signal("state_changed")
+
+func _trigger_master_evo_skills(skills: Array) -> void:
+	for sk in skills:
+		match str(sk):
+			"skyfire":
+				for i in range(enemies.size()):
+					if enemies[i]["hp"] > 0:
+						_damage_enemy(i, 16, true)
+				emit_signal("vfx_requested", "burst", { "color": Color(1.0, 0.45, 0.15) })
+				emit_signal("battle_log", "🔥 超進化武技【焚天指揮劍】全體 16 貫穿傷害！")
+			"aegis":
+				for u in army:
+					u["shield"] += 12
+				castle_hp = mini(castle_max_hp, castle_hp + 6)
+				emit_signal("battle_log", "🛡️ 超進化防具【永恆神盾甲】全軍 +12 護盾 & 主城 +6 HP！")
+			"tax":
+				gold += 6
+				emit_signal("vfx_requested", "float_text", { "text": "+🪙6 帝王稅", "zone": "mid", "color": Color(1.0, 0.85, 0.2) })
+				emit_signal("battle_log", "👑 超進化權杖【貪婪帝王】自動徵收 +6 金幣！")
+			"plague_det":
+				for i in range(enemies.size()):
+					if enemies[i]["hp"] > 0 and enemies[i]["poison"] > 0:
+						_damage_enemy(i, int(enemies[i]["poison"]) * 3, true)
+				emit_signal("battle_log", "☠️ 超進化戰衣【劇毒引爆】全敵中毒 3 倍引爆！")
+	AudioManager.play_sfx("ult")
 
 func _all_enemies_dead() -> bool:
 	for e in enemies:
@@ -190,9 +254,11 @@ func _check_wave_or_win() -> bool:
 		enemies = waves[wave_idx]
 		target_idx = 0
 		banner_text = "🚨 敵軍增援！Wave %d/%d 壓境！" % [wave_idx + 1, waves.size()]
+		AudioManager.play_sfx("ult")
 		emit_signal("battle_log", banner_text)
 		emit_signal("state_changed")
 		return false
+	AudioManager.play_sfx("jackpot")
 	emit_signal("battle_log", "🏆 第 %d 層全波次擊破！" % floor_num)
 	emit_signal("state_changed")
 	emit_signal("battle_ended", true)
@@ -222,11 +288,18 @@ func _damage_enemy(idx: int, dmg: int, pierce: bool = false) -> void:
 		rem -= blk
 	en["hp"] = maxi(0, en["hp"] - rem)
 	if rem > 0:
+		AudioManager.play_sfx("hit")
 		emit_signal("vfx_requested", "float_text", { "text": ("⚡-%d" if pierce else "-%d") % rem, "zone": "enemy", "color": Color(1.0, 0.78, 0.25) if pierce else Color(1.0, 0.38, 0.38) })
 	if en["reflect"] > 0 and not army.is_empty() and not pierce:
 		_damage_ally(army[0], en["reflect"])
 	if en["hp"] <= 0:
 		gold += int(en["bounty"])
+		var kb := int(equip_bonuses.get("kill_ult_boost", 0))
+		if kb > 0:
+			for u in army:
+				if u["has_ult"]:
+					u["ult"] = minf(100.0, float(u["ult"]) + float(kb))
+		AudioManager.play_sfx("coin")
 		emit_signal("vfx_requested", "float_text", { "text": "+🪙%d" % en["bounty"], "zone": "enemy", "color": Color(1.0, 0.85, 0.2) })
 		emit_signal("battle_log", "💰 擊殺【%s】掉落 +%d 金幣！" % [en["name"], en["bounty"]])
 
@@ -238,7 +311,8 @@ func _damage_ally(u: Dictionary, raw_dmg: int) -> void:
 		dmg -= blk
 	u["hp"] -= dmg
 	if u["has_ult"]:
-		u["ult"] = minf(100.0, float(u["ult"]) + 20.0)
+		var u_mult := 1.0 + float(equip_bonuses.get("ult_charge_pct", 0)) / 100.0
+		u["ult"] = minf(100.0, float(u["ult"]) + 20.0 * u_mult)
 	if dmg > 0:
 		emit_signal("vfx_requested", "float_text", { "text": "-%d" % dmg, "zone": "ally", "color": Color(1.0, 0.32, 0.32) })
 	if u["hp"] <= 0:
@@ -251,6 +325,7 @@ func _execute_ally_action(u: Dictionary) -> void:
 		u["ult"] = 0.0
 		var bd := maxi(8, int(u["atk"]))
 		banner_text = "⚡ 必殺技！【%s】發動【%s】！" % [u["name"], str(def.get("ult_name", "必殺"))]
+		AudioManager.play_sfx("ult")
 		emit_signal("battle_log", banner_text)
 		emit_signal("vfx_requested", "burst", { "color": Color(1.0, 0.78, 0.2) })
 		for i in range(enemies.size()):
@@ -259,7 +334,8 @@ func _execute_ally_action(u: Dictionary) -> void:
 		return
 
 	if u["has_ult"]:
-		u["ult"] = minf(100.0, float(u["ult"]) + 36.0)
+		var u_mult := 1.0 + float(equip_bonuses.get("ult_charge_pct", 0)) / 100.0
+		u["ult"] = minf(100.0, float(u["ult"]) + 36.0 * u_mult)
 	if int(u["heal"]) > 0:
 		for x in army:
 			if x["hp"] < x["max_hp"]:
@@ -297,6 +373,8 @@ func _execute_enemy_action(en: Dictionary) -> void:
 				_damage_ally(u, rd)
 			if army.is_empty():
 				castle_hp = maxi(0, castle_hp - rd)
+			AudioManager.play_sfx("fail")
+			emit_signal("vfx_requested", "shake", {})
 			banner_text = "💀 狂暴必殺！【%s】轟炸並塞入炸彈！" % en["name"]
 			emit_signal("battle_log", banner_text)
 			return
@@ -343,6 +421,9 @@ func _execute_enemy_action(en: Dictionary) -> void:
 			_enemy_hit(en, val)
 
 func _enemy_hit(en: Dictionary, dmg: int) -> void:
+	var tp := int(equip_bonuses.get("thorns_poison", 0))
+	if tp > 0 and en["hp"] > 0:
+		en["poison"] += tp
 	if not army.is_empty():
 		var target := army[0]
 		for u in army:
@@ -354,6 +435,7 @@ func _enemy_hit(en: Dictionary, dmg: int) -> void:
 		var cdmg := int(round(float(dmg) * (1.5 if en["dist"] == 0 else 1.0)))
 		castle_hp = maxi(0, castle_hp - cdmg)
 		fever = mini(100, fever + 14)
+		AudioManager.play_sfx("fail")
 		emit_signal("vfx_requested", "shake", {})
 		emit_signal("vfx_requested", "float_text", { "text": "🏰-%d" % cdmg, "zone": "ally", "color": Color(1.0, 0.25, 0.25) })
 
@@ -361,19 +443,21 @@ func summon_unit(unit_id: String, eff_lv: int = 1, star: int = 1, bet_boost: boo
 	var def: Dictionary = GameData.units.get(unit_id, {})
 	if def.is_empty():
 		return
+	var meta_lv: int = int(SaveManager.meta.get("unit_levels", {}).get(unit_id, 1))
 	var sm := 1.85 if star == 2 else 1.0
-	var lvb := 1.0 + float(eff_lv - 1) * 0.25
+	var lvb := 1.0 + float(eff_lv - 1) * 0.25 + float(meta_lv - 1) * 0.14
 	var bm := 1.25 if bet_boost else 1.0
 	var mhp := int(round(float(def.get("base_hp", 20)) * lvb * sm * bm))
-	var atk := int(round(float(def.get("base_atk", 5)) * lvb * sm * bm))
+	var atk := int(round(float(def.get("base_atk", 5)) * lvb * sm * bm)) + int(equip_bonuses.get("ally_atk", 0))
 	var heal := int(round(float(def.get("base_heal", 0)) * lvb * sm * bm))
-	var has_ult := bool(def.get("always_ult", false)) or star >= 2 or eff_lv >= 2
+	var has_ult := bool(def.get("always_ult", false)) or star >= 2 or eff_lv >= 2 or meta_lv >= 3
 
 	if army.size() >= army_cap:
 		for u in army:
 			u["hp"] = mini(u["max_hp"], u["hp"] + 6)
 			if u["has_ult"]:
 				u["ult"] = minf(100.0, float(u["ult"]) + 20.0)
+		AudioManager.play_sfx("coin")
 		return
 
 	var unit := {
@@ -396,20 +480,24 @@ func summon_unit(unit_id: String, eff_lv: int = 1, star: int = 1, bet_boost: boo
 	next_uid += 1
 	army.append(unit)
 	army.sort_custom(func(a, b): return (0 if a["cat"] == "front" else 1) < (0 if b["cat"] == "front" else 1))
+	AudioManager.play_sfx("summon")
 
 func cast_hero_art(power_mult: float = 1.0) -> void:
 	fever = mini(100, fever + 16)
-	var mult := 1.25 * power_mult
+	var ht: Dictionary = SaveManager.meta.get("hero_talents", {})
+	var root_lv: int = maxi(1, int(ht.get("root", 1)))
+	var mult := (1.0 + float(root_lv - 1) * 0.22) * power_mult
+	AudioManager.play_sfx("hero_ult")
 	match hero_branch:
 		"sword":
-			var slashes := 7
+			var slashes := 6 + int(ht.get("sword_1", 0))
 			var done := 0
 			while done < slashes and not _all_enemies_dead():
 				done += 1
 				var ti := get_alive_target_idx(true)
 				var was_alive: bool = enemies[ti]["hp"] > 0
 				var is_fin := (done == slashes)
-				_damage_enemy(ti, int(round(14.0 * mult * (2.5 if is_fin else 1.0))), is_fin)
+				_damage_enemy(ti, int(round((13.0 + int(ht.get("sword_2", 0)) * 3.0) * mult * (2.4 if is_fin else 1.0))), is_fin)
 				if was_alive and enemies[ti]["hp"] <= 0:
 					slashes += 2
 					gold += 4
@@ -422,8 +510,9 @@ func cast_hero_art(power_mult: float = 1.0) -> void:
 			var d_def: Dictionary = GameData.units.get("elder_dragon", {})
 			var drg := {
 				"uid": next_uid, "unit_id": "elder_dragon", "name": "遠古聖龍", "cat": "front", "star": 3,
-				"hp": int(d_def.get("base_hp", 88)), "max_hp": int(d_def.get("base_hp", 88)),
-				"shield": 22, "atk": int(round(float(d_def.get("base_atk", 18)) * mult)),
+				"hp": int(round(float(d_def.get("base_hp", 88)) * (1.0 + int(ht.get("dragon_1", 0)) * 0.15))),
+				"max_hp": int(round(float(d_def.get("base_hp", 88)) * (1.0 + int(ht.get("dragon_1", 0)) * 0.15))),
+				"shield": 22, "atk": int(round((float(d_def.get("base_atk", 18)) + int(ht.get("dragon_2", 0)) * 4.0) * mult)),
 				"heal": 0, "poison": 2, "spd": 1.22, "atb": 45.0, "has_ult": true, "ult": 70.0
 			}
 			next_uid += 1
@@ -433,8 +522,9 @@ func cast_hero_art(power_mult: float = 1.0) -> void:
 			banner_text = "🐉 主角奧義【召喚龍】遠古聖龍降臨前線（70%%集氣）！"
 			emit_signal("battle_log", banner_text)
 		"meteor":
-			var wdmg := int(round(11.0 * mult))
-			for _w in range(5):
+			var waves_c := 4 + int(ht.get("meteor_1", 0))
+			var wdmg := int(round((10.0 + int(ht.get("meteor_2", 0)) * 2.5) * mult))
+			for _w in range(waves_c):
 				for i in range(enemies.size()):
 					if enemies[i]["hp"] > 0:
 						_damage_enemy(i, wdmg)
@@ -443,8 +533,17 @@ func cast_hero_art(power_mult: float = 1.0) -> void:
 			wheel.clear_all_hazards()
 			gold += 8
 			fever = mini(100, fever + 25)
-			emit_signal("vfx_requested", "meteors", { "waves": 5 })
-			banner_text = "☄️ 主角奧義【流星雨】5波星殞轟炸＋全敵擊退＋8幣！"
+			emit_signal("vfx_requested", "meteors", { "waves": waves_c })
+			banner_text = "☄️ 主角奧義【流星雨】%d波星殞轟炸＋全敵擊退＋8幣！" % waves_c
+			emit_signal("battle_log", banner_text)
+		_:
+			# Base Hero Art (before unlocking any capstone)
+			var ti := get_alive_target_idx(true)
+			_damage_enemy(ti, int(round(18.0 * mult)), true)
+			for u in army:
+				u["atb"] = minf(99.0, float(u["atb"]) + 20.0)
+			emit_signal("vfx_requested", "slashes", { "count": 3 })
+			banner_text = "👑 領主劍氣！貫穿傷害＋全軍 ATB +20%%（大廳點滿天賦解鎖奧義）"
 			emit_signal("battle_log", banner_text)
 
 func resolve_slots(slot_indices: Array[int], tag: String = "") -> void:
@@ -462,6 +561,7 @@ func resolve_slots(slot_indices: Array[int], tag: String = "") -> void:
 			continue
 		var adj := wheel.get_adjacency_bonus(idx)
 		if def_id == "boss_bomb":
+			AudioManager.play_sfx("fail")
 			emit_signal("vfx_requested", "shake", {})
 			for u in army.duplicate():
 				_damage_ally(u, 12)
@@ -477,15 +577,18 @@ func resolve_slots(slot_indices: Array[int], tag: String = "") -> void:
 		elif def_id == "lucky_train":
 			gold += 8
 			fever = mini(100, fever + 28)
+			AudioManager.play_sfx("jackpot")
 		elif def_id == "supply_crate":
 			gold += 10
 			for u in army:
 				u["hp"] = mini(u["max_hp"], u["hp"] + 8)
+			AudioManager.play_sfx("coin")
 		elif def_id == "war_horn":
 			for u in army:
 				if u["atk"] > 0:
 					u["atk"] += 3
 				u["atb"] = minf(99.0, float(u["atb"]) + 45.0)
+			AudioManager.play_sfx("ult")
 		else:
 			gold += 1
 			fever = mini(100, fever + 10)
@@ -502,10 +605,12 @@ func use_gadget(gid: String, hi_lo_pick: String = "") -> void:
 		"step_fwd":
 			gadgets[gid] -= 1
 			wheel.cursor_idx = (wheel.cursor_idx + 1) % 16
+			AudioManager.play_sfx("tick")
 			resolve_slots(wheel.get_contiguous_combo(wheel.cursor_idx), "⏩往前1格")
 		"step_back":
 			gadgets[gid] -= 1
 			wheel.cursor_idx = (wheel.cursor_idx + 15) % 16
+			AudioManager.play_sfx("tick")
 			resolve_slots(wheel.get_contiguous_combo(wheel.cursor_idx), "⏪往後1格")
 		"echo_copy":
 			gadgets[gid] -= 1
@@ -513,16 +618,19 @@ func use_gadget(gid: String, hi_lo_pick: String = "") -> void:
 		"emp_defuse":
 			var res := wheel.clear_all_hazards()
 			if res["bombs"] == 0 and res["thawed"] == 0:
+				AudioManager.play_sfx("fail")
 				return
 			gadgets[gid] -= 1
 			var g_gain: int = int(res["bombs"]) * 10 + int(res["thawed"]) * 4
 			gold += g_gain
 			fever = mini(100, fever + int(res["bombs"]) * 25 + int(res["thawed"]) * 10)
+			AudioManager.play_sfx("jackpot")
 			banner_text = "🧲 磁波拆彈清場！+%d 金幣！" % g_gain
 			emit_signal("state_changed")
 		"time_freeze":
 			gadgets[gid] -= 1
 			enemy_freeze_timer = maxf(enemy_freeze_timer, 4.5)
+			AudioManager.play_sfx("ult")
 			emit_signal("vfx_requested", "burst", { "color": Color(0.35, 0.82, 1.0) })
 			banner_text = "❄️ 時間凍結！全敵 ATB 靜止 4.5 秒！"
 			emit_signal("state_changed")
@@ -533,6 +641,7 @@ func use_gadget(gid: String, hi_lo_pick: String = "") -> void:
 			for u in army:
 				if u["has_ult"]:
 					u["ult"] = minf(100.0, float(u["ult"]) + 25.0)
+			AudioManager.play_sfx("jackpot")
 			banner_text = "🌀 全盤重洗解凍！全軍集氣 +25%% ＆ +6 幣！"
 			emit_signal("state_changed")
 		"hero_lock":
@@ -549,6 +658,7 @@ func use_gadget(gid: String, hi_lo_pick: String = "") -> void:
 			var die := (rng.next_int(4, 6) if hi_lo_pick == "high" else rng.next_int(1, 3)) if won else (rng.next_int(1, 3) if hi_lo_pick == "high" else rng.next_int(4, 6))
 			var cur_id: String = wheel.slots[wheel.cursor_idx]["def_id"]
 			if won:
+				AudioManager.play_sfx("jackpot")
 				if cur_id == "hero_art":
 					cast_hero_art(1.5)
 				elif GameData.units.has(cur_id):
@@ -559,6 +669,7 @@ func use_gadget(gid: String, hi_lo_pick: String = "") -> void:
 					fever = mini(100, fever + 35)
 					banner_text = "🎲 骰出 %d 命中！大獎 +14 金幣！" % die
 			else:
+				AudioManager.play_sfx("fail")
 				gold += 3
 				fever = mini(100, fever + 15)
 				banner_text = "🎲 骰出 %d 未中，保底 +3 金幣！" % die

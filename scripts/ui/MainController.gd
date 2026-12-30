@@ -1,27 +1,44 @@
 extends Control
-## Mobile-First 9:16 Playable Battle Controller (Press F5 in Godot 4 to Play!)
-## Builds the 16-slot Little Mary perimeter wheel, center live ATB arena,
-## 5-gadget thumb strip (with inline Hi-Lo chooser), Hero Art switcher, and Spin/FEVER controls.
+## Mobile-First 9:16 Single-Hand Complete Roguelite Controller
+## Flows: Lobby (5 Meta Tabs + 3 Modes) -> Expedition Map -> ATB Little Mary Battle -> Reward / Shop / Camp -> Settlement
 
 @onready var engine: ATBBattleEngine = $ATBBattleEngine
 @onready var vfx_layer: VFXLayer = $VFXLayer
-@onready var left_sidebar: PanelContainer = $Columns/LeftSidebar
-@onready var center_machine: PanelContainer = $Columns/CenterMachine
-@onready var right_sidebar: PanelContainer = $Columns/RightSidebar
+@onready var left_sidebar: PanelContainer = $SafeArea/Columns/LeftSidebar
+@onready var center_machine: PanelContainer = $SafeArea/Columns/CenterMachine
+@onready var right_sidebar: PanelContainer = $SafeArea/Columns/RightSidebar
 
+var run_mgr: RunManager = RunManager.new()
+var screen_mode: String = "lobby" # "lobby" | "map" | "battle" | "reward" | "shop" | "camp" | "result"
+var lobby_tab: String = "talents" # "talents" | "equip" | "gadgets" | "units" | "machine"
+var run_won_flag: bool = false
+var status_toast: String = ""
+
+# View Containers
+var screen_stack: Control
+var lobby_view: VBoxContainer
+var lobby_header_lbl: Label
+var lobby_content: VBoxContainer
+var map_view: VBoxContainer
+var battle_view: VBoxContainer
+var overlay_view: VBoxContainer
+
+# Battle UI Refs
 var hud_label: Label
 var coin_bar: ProgressBar
 var fever_bar: ProgressBar
+var master_atb_bar: ProgressBar
 var banner_label: Label
 var enemies_box: VBoxContainer
 var army_grid: GridContainer
 var wheel_buttons: Array[Button] = []
+var gadget_row: HBoxContainer
 var gadget_buttons: Dictionary = {}
 var hilo_bar: HBoxContainer
 var fever_btn: Button
 var spin_btn: Button
 var log_label: RichTextLabel
-var hero_branch_btns: Dictionary = {}
+var pause_btn: Button
 
 const SLOT_ICONS := {
 	"shield_guard": "🛡️盾兵", "paladin": "⚜️聖騎", "archer": "🏹弓手", "assassin": "🗡️刺客",
@@ -30,89 +47,495 @@ const SLOT_ICONS := {
 	"war_horn": "📯號角", "supply_crate": "🪙補給", "boss_bomb": "💣炸彈"
 }
 
+const GADGET_SHORT := {
+	"step_back": "⏪後1格", "step_fwd": "⏩前1格", "hi_lo": "🎲比大小",
+	"echo_copy": "⚡再召", "emp_defuse": "🧲拆彈", "time_freeze": "❄️凍結",
+	"wheel_shuffle": "🌀重洗", "hero_lock": "🎯直達"
+}
+
 func _ready() -> void:
-	_build_mobile_ui()
-	engine.state_changed.connect(_refresh_ui)
+	_build_root_views()
+	engine.state_changed.connect(_refresh_battle_ui)
 	engine.battle_log.connect(_append_log)
 	engine.vfx_requested.connect(func(t, p): vfx_layer.play_vfx(t, p, center_machine))
 	engine.battle_ended.connect(_on_battle_ended)
-	engine.start_battle(1, "normal", "sword")
+	SaveManager.meta_changed.connect(_on_meta_changed)
+	_switch_screen("lobby")
 
 func _process(_delta: float) -> void:
-	if engine.enemies.is_empty():
+	if screen_mode != "battle" or engine.enemies.is_empty():
 		return
 	coin_bar.value = engine.coin_frac * 100.0
+	master_atb_bar.value = engine.master_atb
 	_update_live_spin_btn()
 
-func _build_mobile_ui() -> void:
-	# Right sidebar live combat log (auto-visible on PC wide-screen)
+func _build_root_views() -> void:
 	log_label = RichTextLabel.new()
 	log_label.bbcode_enabled = true
 	log_label.scroll_following = true
 	log_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	right_sidebar.add_child(log_label)
 
-	# Main 9:16 Portrait Mobile Column inside CenterMachine
-	var root_vbox := VBoxContainer.new()
-	root_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root_vbox.add_theme_constant_override("separation", 8)
-	center_machine.add_child(root_vbox)
+	screen_stack = Control.new()
+	screen_stack.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center_machine.add_child(screen_stack)
 
-	# 1. Top Mobile HUD + Hero Branch Quick Switcher
+	lobby_view = _make_full_vbox()
+	map_view = _make_full_vbox()
+	battle_view = _make_full_vbox()
+	overlay_view = _make_full_vbox()
+
+	_build_lobby_shell()
+	_build_battle_ui()
+
+func _make_full_vbox() -> VBoxContainer:
+	var vb := VBoxContainer.new()
+	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vb.add_theme_constant_override("separation", 8)
+	vb.visible = false
+	screen_stack.add_child(vb)
+	return vb
+
+func _switch_screen(target: String) -> void:
+	screen_mode = target
+	lobby_view.visible = (target == "lobby")
+	map_view.visible = (target == "map")
+	battle_view.visible = (target == "battle")
+	overlay_view.visible = (target in ["reward", "shop", "camp", "result"])
+
+	match target:
+		"lobby": _refresh_lobby()
+		"map": _render_map()
+		"battle":
+			_rebuild_battle_gadget_strip()
+			_refresh_battle_ui()
+		"reward": _render_reward()
+		"shop": _render_shop()
+		"camp": _render_camp()
+		"result": _render_result()
+
+func _on_meta_changed() -> void:
+	if screen_mode == "lobby":
+		_refresh_lobby()
+
+# ==============================================================================
+# 1. SINGLE-HAND MOBILE LOBBY (5 Meta Tabs + 3 Modes + Difficulty)
+# ==============================================================================
+func _build_lobby_shell() -> void:
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 6)
+	lobby_header_lbl = Label.new()
+	lobby_header_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_header_lbl.add_theme_font_size_override("font_size", 20)
+	top_bar.add_child(lobby_header_lbl)
+
+	var sound_btn := Button.new()
+	sound_btn.text = "🔊"
+	sound_btn.custom_minimum_size = Vector2(56, 48)
+	sound_btn.pressed.connect(func():
+		AudioManager.sfx_enabled = not AudioManager.sfx_enabled
+		sound_btn.text = "🔊" if AudioManager.sfx_enabled else "🔇"
+	)
+	top_bar.add_child(sound_btn)
+
+	var gift_btn := Button.new()
+	gift_btn.text = "🎁+200"
+	gift_btn.custom_minimum_size = Vector2(88, 48)
+	gift_btn.pressed.connect(func():
+		SaveManager.meta["tokens"] = int(SaveManager.meta["tokens"]) + 200
+		AudioManager.play_sfx("coin")
+		SaveManager.save_meta()
+	)
+	top_bar.add_child(gift_btn)
+	lobby_view.add_child(top_bar)
+
+	# 5 Thumb-Friendly Meta Tabs
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 4)
+	for pair in [["talents", "🌳天賦"], ["equip", "👑裝備"], ["gadgets", "🔮魔導"], ["units", "⚔️兵種"], ["machine", "🪙改裝"]]:
+		var tb := Button.new()
+		tb.text = pair[1]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 52)
+		tb.add_theme_font_size_override("font_size", 18)
+		tb.pressed.connect(func(): lobby_tab = pair[0]; AudioManager.play_sfx("tick"); _refresh_lobby())
+		tab_row.add_child(tb)
+	lobby_view.add_child(tab_row)
+
+	# Scrollable Meta Content
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	lobby_content = VBoxContainer.new()
+	lobby_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_content.add_theme_constant_override("separation", 8)
+	sc.add_child(lobby_content)
+	lobby_view.add_child(sc)
+
+	# Difficulty Selector
+	var diff_row := HBoxContainer.new()
+	diff_row.add_theme_constant_override("separation", 6)
+	for d_pair in [["normal", "🟢 普通"], ["hard", "🟠 困難 x1.4"], ["hell", "🔴 地獄 x1.9"]]:
+		var db := Button.new()
+		db.text = d_pair[1]
+		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		db.custom_minimum_size = Vector2(0, 48)
+		db.pressed.connect(func():
+			SaveManager.meta["difficulty"] = d_pair[0]
+			AudioManager.play_sfx("tick")
+			SaveManager.save_meta()
+		)
+		diff_row.add_child(db)
+	lobby_view.add_child(diff_row)
+
+	# 3 Launch Mode Buttons (Bottom Thumb Zone)
+	var launch_row := HBoxContainer.new()
+	launch_row.add_theme_constant_override("separation", 6)
+	for m_pair in [["standard", "🚀 標準遠征 (6F)"], ["endless", "♾️ 無盡爬塔"], ["daily", "📅 每日挑戰"]]:
+		var mb := Button.new()
+		mb.text = m_pair[1]
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mb.custom_minimum_size = Vector2(0, 68)
+		mb.add_theme_font_size_override("font_size", 19)
+		mb.pressed.connect(func(): _launch_run(m_pair[0]))
+		launch_row.add_child(mb)
+	lobby_view.add_child(launch_row)
+
+func _refresh_lobby() -> void:
+	var br := SaveManager.get_active_hero_branch()
+	var br_txt := "⚔️連續劍" if br == "sword" else ("🐉召喚龍" if br == "dragon" else ("☄️流星雨" if br == "meteor" else "👑未覺醒"))
+	lobby_header_lbl.text = "🎰 星運兵團  ·  🎟️ %d 代幣  ·  %s  ·  [%s]" % [
+		int(SaveManager.meta.get("tokens", 0)), br_txt, str(SaveManager.meta.get("difficulty", "normal")).to_upper()
+	]
+	_clear_children(lobby_content)
+
+	match lobby_tab:
+		"talents": _populate_talents_tab()
+		"equip": _populate_equip_tab()
+		"gadgets": _populate_gadgets_tab()
+		"units": _populate_units_tab()
+		"machine": _populate_machine_tab()
+
+func _populate_talents_tab() -> void:
+	var respec_btn := Button.new()
+	respec_btn.text = "♻️ 免費洗點（全額退還代幣）"
+	respec_btn.custom_minimum_size = Vector2(0, 46)
+	respec_btn.pressed.connect(func(): SaveManager.respec_hero_talents())
+	lobby_content.add_child(respec_btn)
+
+	for nid in ["root", "sword_1", "sword_2", "sword_ult", "dragon_1", "dragon_2", "dragon_ult", "meteor_1", "meteor_2", "meteor_ult"]:
+		var n: Dictionary = GameData.hero_talents.get(nid, {})
+		if n.is_empty():
+			continue
+		var cur_lv: int = int(SaveManager.meta["hero_talents"].get(nid, 0))
+		var max_lv: int = int(n.get("max_lv", 1))
+		var cost := SaveManager.get_talent_cost(nid)
+		var prereq := SaveManager.is_talent_prereq_met(nid)
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "%s (Lv.%d/%d)" % [str(n.get("name", nid)), cur_lv, max_lv]
+		row.add_child(lbl)
+
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(150, 48)
+		if cur_lv >= max_lv:
+			if bool(n.get("capstone", false)):
+				var br := str(n.get("branch", ""))
+				btn.text = "✅ 已啟用" if SaveManager.get_active_hero_branch() == br else "⚡ 切換奧義"
+				btn.pressed.connect(func(): SaveManager.meta["active_hero_branch"] = br; AudioManager.play_sfx("summon"); SaveManager.save_meta())
+			else:
+				btn.text = "MAX"
+				btn.disabled = true
+		else:
+			btn.text = "🎟️ %d 升級" % cost if prereq else "🔒 需前置"
+			btn.disabled = (not prereq) or int(SaveManager.meta["tokens"]) < cost
+			btn.pressed.connect(func(): SaveManager.upgrade_hero_talent(nid))
+		row.add_child(btn)
+		lobby_content.add_child(row)
+
+func _populate_equip_tab() -> void:
+	var forge_row := HBoxContainer.new()
+	var f1 := Button.new()
+	f1.text = "⚒️ 鍛造 1 件 (🎟️15)"
+	f1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	f1.custom_minimum_size = Vector2(0, 50)
+	f1.pressed.connect(func(): SaveManager.forge_chest(1))
+	var f3 := Button.new()
+	f3.text = "⚒️ 三連鍛造 (🎟️40)"
+	f3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	f3.custom_minimum_size = Vector2(0, 50)
+	f3.pressed.connect(func(): SaveManager.forge_chest(3))
+	forge_row.add_child(f1); forge_row.add_child(f3)
+	lobby_content.add_child(forge_row)
+
+	# Evolution Recipes
+	var evo_title := Label.new()
+	evo_title.text = "✨ T5 超進化合成配方（需兩件 T2+）"
+	lobby_content.add_child(evo_title)
+	for rec in GameData.equip_evolutions:
+		var res_def: Dictionary = GameData.equipment.get(rec["result"], {})
+		var n0: String = str(GameData.equipment.get(rec["need"][0], {}).get("name", rec["need"][0]))
+		var n1: String = str(GameData.equipment.get(rec["need"][1], {}).get("name", rec["need"][1]))
+		var eb := Button.new()
+		eb.text = "⚡ %s = %s(T2+) + %s(T2+)" % [str(res_def.get("name", rec["result"])), n0, n1]
+		eb.custom_minimum_size = Vector2(0, 46)
+		eb.pressed.connect(func(): SaveManager.evolve_equipment(str(rec["id"])))
+		lobby_content.add_child(eb)
+
+	# Bag Items + Same-Item Merge
+	var counts := {}
+	for it in SaveManager.meta["equip_bag"]:
+		var key := "%s|%d" % [it["def_id"], int(it["tier"])]
+		counts[key] = int(counts.get(key, 0)) + 1
+
+	for it in SaveManager.meta["equip_bag"]:
+		var def: Dictionary = GameData.equipment.get(it["def_id"], {})
+		var slot: String = str(def.get("slot", "weapon"))
+		var is_eq: bool = (SaveManager.meta["equipped"].get(slot) == int(it["uid"]))
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "%s [T%d] (%s) %s" % [str(def.get("name", it["def_id"])), int(it["tier"]), slot, "✅裝備中" if is_eq else ""]
+		row.add_child(lbl)
+
+		var eq_btn := Button.new()
+		eq_btn.text = "卸下" if is_eq else "裝備"
+		eq_btn.custom_minimum_size = Vector2(84, 44)
+		var uid := int(it["uid"])
+		eq_btn.pressed.connect(func(): SaveManager.toggle_equip_item(uid))
+		row.add_child(eq_btn)
+
+		var key := "%s|%d" % [it["def_id"], int(it["tier"])]
+		if int(counts.get(key, 0)) >= 2 and int(it["tier"]) < 4:
+			var mg_btn := Button.new()
+			mg_btn.text = "合成T%d" % (int(it["tier"]) + 1)
+			mg_btn.custom_minimum_size = Vector2(96, 44)
+			var did := str(it["def_id"])
+			var tr := int(it["tier"])
+			mg_btn.pressed.connect(func(): SaveManager.merge_same_equipment(did, tr))
+			row.add_child(mg_btn)
+		lobby_content.add_child(row)
+
+func _populate_gadgets_tab() -> void:
+	var eq_list: Array = SaveManager.meta.get("equipped_gadgets", [])
+	var info := Label.new()
+	info.text = "🔮 魔導具選配（已攜帶 %d / 5，戰鬥中顯示於拇指熱鍵列）" % eq_list.size()
+	lobby_content.add_child(info)
+
+	for gid in GameData.gadgets.keys():
+		var g: Dictionary = GameData.gadgets[gid]
+		var unlocked: bool = bool(SaveManager.meta["unlocked_gadgets"].get(gid, false))
+		var lv: int = int(SaveManager.meta["gadget_levels"].get(gid, 1))
+		var equipped: bool = gid in eq_list
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "%s  %s" % [str(GADGET_SHORT.get(gid, g["name"])), ("Lv.%d/%d %s" % [lv, int(g.get("max_lv", 3)), "✅攜帶" if equipped else ""]) if unlocked else "🔒未解鎖"]
+		row.add_child(lbl)
+
+		if unlocked:
+			var tog := Button.new()
+			tog.text = "卸下" if equipped else "攜帶"
+			tog.custom_minimum_size = Vector2(78, 44)
+			tog.pressed.connect(func(): SaveManager.toggle_equip_gadget(gid))
+			row.add_child(tog)
+
+		var ub := Button.new()
+		ub.custom_minimum_size = Vector2(120, 44)
+		if not unlocked:
+			var uc := int(g.get("unlock_cost", 20))
+			ub.text = "解鎖 🎟️%d" % uc
+			ub.disabled = int(SaveManager.meta["tokens"]) < uc
+		elif lv >= int(g.get("max_lv", 3)):
+			ub.text = "MAX"
+			ub.disabled = true
+		else:
+			var c := int(g.get("upg_base", 14)) + (lv - 1) * int(g.get("upg_step", 16))
+			ub.text = "升級 🎟️%d" % c
+			ub.disabled = int(SaveManager.meta["tokens"]) < c
+		ub.pressed.connect(func(): SaveManager.unlock_or_upgrade_gadget(gid))
+		row.add_child(ub)
+		lobby_content.add_child(row)
+
+func _populate_units_tab() -> void:
+	for uid in GameData.units.keys():
+		var u: Dictionary = GameData.units[uid]
+		if bool(u.get("summon_only", false)):
+			continue
+		var unlocked: bool = bool(SaveManager.meta["unlocked_units"].get(uid, false))
+		var lv: int = int(SaveManager.meta["unit_levels"].get(uid, 1))
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "%s  (Lv.%d/5)" % [str(u.get("name", uid)), lv] if unlocked else "%s 🔒" % str(u.get("name", uid))
+		row.add_child(lbl)
+
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(130, 44)
+		if not unlocked:
+			var uc := int(u.get("unlock_cost", 40))
+			btn.text = "解鎖 🎟️%d" % uc
+			btn.disabled = int(SaveManager.meta["tokens"]) < uc
+		elif lv >= 5:
+			btn.text = "MAX"
+			btn.disabled = true
+		else:
+			var c := 12 + (lv - 1) * 14
+			btn.text = "升級 🎟️%d" % c
+			btn.disabled = int(SaveManager.meta["tokens"]) < c
+		btn.pressed.connect(func(): SaveManager.upgrade_unit(uid))
+		row.add_child(btn)
+		lobby_content.add_child(row)
+
+func _populate_machine_tab() -> void:
+	var items := [
+		["coin_gen", "🪙 產幣機芯 (+0.22幣/秒)", 14, 16, 5],
+		["castle_hp", "🏰 主城加固 (+12 HP)", 12, 14, 5],
+		["nudge_kit", "⚙️ 步進擴充 (前後1格各+1次)", 18, 22, 3],
+		["army_cap", "🚩 軍團編制 (出戰上限+1)", 22, 26, 3],
+		["token_boost", "🎟️ 代幣加成 (結算+25%)", 20, 24, 4]
+	]
+	for it in items:
+		var mid: String = it[0]
+		var lv := int(SaveManager.meta["machine"].get(mid, 0))
+		var cost := int(it[2]) + lv * int(it[3])
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "%s (Lv.%d/%d)" % [it[1], lv, int(it[4])]
+		row.add_child(lbl)
+
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(130, 46)
+		if lv >= int(it[4]):
+			btn.text = "MAX"
+			btn.disabled = true
+		else:
+			btn.text = "改裝 🎟️%d" % cost
+			btn.disabled = int(SaveManager.meta["tokens"]) < cost
+		btn.pressed.connect(func(): SaveManager.upgrade_machine(mid, int(it[2]), int(it[3]), int(it[4])))
+		row.add_child(btn)
+		lobby_content.add_child(row)
+
+func _launch_run(mode: String) -> void:
+	run_mgr.start_new_run(mode)
+	AudioManager.play_sfx("summon")
+	_switch_screen("map")
+
+# ==============================================================================
+# 2. EXPEDITION MAP SCREEN
+# ==============================================================================
+func _render_map() -> void:
+	_clear_children(map_view)
+	var hdr := Label.new()
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 24)
+	hdr.text = "🗺️ 遠征路線  F%d%s\n🏰 %d/%d  ·  🪙 %d 金幣" % [
+		run_mgr.floor_num,
+		("" if run_mgr.mode == "endless" else "/%d" % run_mgr.max_floors),
+		run_mgr.castle_hp, run_mgr.castle_max_hp, run_mgr.gold
+	]
+	map_view.add_child(hdr)
+
+	if not status_toast.is_empty():
+		var toast := Label.new()
+		toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		toast.text = status_toast
+		map_view.add_child(toast)
+		status_toast = ""
+
+	for node in run_mgr.map_choices:
+		var nb := Button.new()
+		nb.custom_minimum_size = Vector2(0, 96)
+		nb.add_theme_font_size_override("font_size", 20)
+		nb.text = "%s %s\n%s" % [node["icon"], node["title"], node["desc"]]
+		var ntype: String = str(node["type"])
+		nb.pressed.connect(func(): _enter_map_node(ntype))
+		map_view.add_child(nb)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_view.add_child(spacer)
+
+	var back_btn := Button.new()
+	back_btn.text = "🏛️ 放棄本次遠征並返回大廳"
+	back_btn.custom_minimum_size = Vector2(0, 56)
+	back_btn.pressed.connect(func(): _switch_screen("lobby"))
+	map_view.add_child(back_btn)
+
+func _enter_map_node(ntype: String) -> void:
+	run_mgr.current_node_type = ntype
+	match ntype:
+		"shop":
+			run_mgr.build_shop_stock()
+			_switch_screen("shop")
+		"camp":
+			_switch_screen("camp")
+		_:
+			_switch_screen("battle")
+			engine.start_battle(
+				run_mgr.floor_num,
+				run_mgr.difficulty_id,
+				SaveManager.get_active_hero_branch(),
+				"%s_F%d" % [run_mgr.seed_str, run_mgr.floor_num],
+				run_mgr.wheel,
+				run_mgr.castle_hp,
+				run_mgr.castle_max_hp,
+				run_mgr.gold,
+				ntype,
+				run_mgr.gadgets_bonus
+			)
+
+# ==============================================================================
+# 3. LIVE ATB LITTLE MARY BATTLE SCREEN
+# ==============================================================================
+func _build_battle_ui() -> void:
+	var top_h := HBoxContainer.new()
 	hud_label = Label.new()
-	hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hud_label.add_theme_font_size_override("font_size", 22)
-	root_vbox.add_child(hud_label)
+	hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_label.add_theme_font_size_override("font_size", 19)
+	top_h.add_child(hud_label)
+
+	pause_btn = Button.new()
+	pause_btn.text = "⏸️"
+	pause_btn.custom_minimum_size = Vector2(54, 44)
+	pause_btn.pressed.connect(func(): engine.paused = not engine.paused; pause_btn.text = "▶" if engine.paused else "⏸️")
+	top_h.add_child(pause_btn)
+	battle_view.add_child(top_h)
 
 	var meters := HBoxContainer.new()
 	coin_bar = ProgressBar.new()
 	coin_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	coin_bar.custom_minimum_size = Vector2(0, 18)
+	coin_bar.custom_minimum_size = Vector2(0, 16)
 	coin_bar.show_percentage = false
 	fever_bar = ProgressBar.new()
 	fever_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fever_bar.custom_minimum_size = Vector2(0, 18)
-	meters.add_child(coin_bar)
-	meters.add_child(fever_bar)
-	root_vbox.add_child(meters)
+	fever_bar.custom_minimum_size = Vector2(0, 16)
+	master_atb_bar = ProgressBar.new()
+	master_atb_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	master_atb_bar.custom_minimum_size = Vector2(0, 16)
+	master_atb_bar.show_percentage = false
+	meters.add_child(coin_bar); meters.add_child(fever_bar); meters.add_child(master_atb_bar)
+	battle_view.add_child(meters)
 
-	var top_bar := HBoxContainer.new()
-	for b_pair in [["sword", "⚔️連續劍"], ["dragon", "🐉召喚龍"], ["meteor", "☄️流星雨"]]:
-		var btn := Button.new()
-		btn.text = b_pair[1]
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 44)
-		btn.pressed.connect(func(): engine.hero_branch = b_pair[0]; _refresh_ui())
-		top_bar.add_child(btn)
-		hero_branch_btns[b_pair[0]] = btn
-	var pause_btn := Button.new()
-	pause_btn.text = "⏸️"
-	pause_btn.custom_minimum_size = Vector2(58, 44)
-	pause_btn.pressed.connect(func(): engine.paused = not engine.paused; pause_btn.text = "▶" if engine.paused else "⏸️")
-	top_bar.add_child(pause_btn)
-	root_vbox.add_child(top_bar)
-
-	# 2. 5x5 Little Mary Perimeter Wheel + Center ATB Arena
 	var board_holder := Control.new()
 	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board_holder.custom_minimum_size = Vector2(0, 620)
-	root_vbox.add_child(board_holder)
+	board_holder.custom_minimum_size = Vector2(0, 560)
+	battle_view.add_child(board_holder)
 
 	wheel_buttons.clear()
 	for i in range(16):
 		var c := WheelEngine.PERIMETER_COORDS[i]
 		var slot_btn := Button.new()
-		slot_btn.anchor_left = c.x * 0.2
-		slot_btn.anchor_right = (c.x + 1) * 0.2
-		slot_btn.anchor_top = c.y * 0.2
-		slot_btn.anchor_bottom = (c.y + 1) * 0.2
+		slot_btn.anchor_left = c.x * 0.2; slot_btn.anchor_right = (c.x + 1) * 0.2
+		slot_btn.anchor_top = c.y * 0.2; slot_btn.anchor_bottom = (c.y + 1) * 0.2
 		slot_btn.offset_left = 3; slot_btn.offset_right = -3
 		slot_btn.offset_top = 3; slot_btn.offset_bottom = -3
-		slot_btn.add_theme_font_size_override("font_size", 18)
+		slot_btn.add_theme_font_size_override("font_size", 17)
 		board_holder.add_child(slot_btn)
 		wheel_buttons.append(slot_btn)
 
-	# Center 3x3 ATB Arena
 	var arena := PanelContainer.new()
 	arena.anchor_left = 0.2; arena.anchor_right = 0.8
 	arena.anchor_top = 0.2; arena.anchor_bottom = 0.8
@@ -121,7 +544,7 @@ func _build_mobile_ui() -> void:
 	board_holder.add_child(arena)
 
 	var arena_vbox := VBoxContainer.new()
-	arena_vbox.add_theme_constant_override("separation", 6)
+	arena_vbox.add_theme_constant_override("separation", 4)
 	arena.add_child(arena_vbox)
 
 	enemies_box = VBoxContainer.new()
@@ -136,21 +559,12 @@ func _build_mobile_ui() -> void:
 	banner_label = Label.new()
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	banner_label.add_theme_font_size_override("font_size", 16)
+	banner_label.add_theme_font_size_override("font_size", 15)
 	arena_vbox.add_child(banner_label)
 
-	# 3. Bottom Thumb Zone: 5 Equipped Magic Gadgets + Inline Hi-Lo + FEVER + Spin Button
-	var g_row := HBoxContainer.new()
-	g_row.add_theme_constant_override("separation", 6)
-	for gid in ["step_back", "step_fwd", "hi_lo", "echo_copy", "hero_lock"]:
-		var gb := Button.new()
-		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		gb.custom_minimum_size = Vector2(0, 68)
-		gb.add_theme_font_size_override("font_size", 18)
-		gb.pressed.connect(func(): _on_gadget_pressed(gid))
-		g_row.add_child(gb)
-		gadget_buttons[gid] = gb
-	root_vbox.add_child(g_row)
+	gadget_row = HBoxContainer.new()
+	gadget_row.add_theme_constant_override("separation", 5)
+	battle_view.add_child(gadget_row)
 
 	hilo_bar = HBoxContainer.new()
 	hilo_bar.visible = false
@@ -161,21 +575,35 @@ func _build_mobile_ui() -> void:
 		hb.custom_minimum_size = Vector2(0, 56)
 		hb.pressed.connect(func(): hilo_bar.visible = false; engine.use_gadget("hi_lo", pick[0]))
 		hilo_bar.add_child(hb)
-	root_vbox.add_child(hilo_bar)
+	battle_view.add_child(hilo_bar)
 
 	fever_btn = Button.new()
 	fever_btn.text = "🚂 FEVER 100%%！免費 3 燈火車（不漲價）"
-	fever_btn.custom_minimum_size = Vector2(0, 64)
+	fever_btn.custom_minimum_size = Vector2(0, 60)
 	fever_btn.visible = false
-	fever_btn.add_theme_font_size_override("font_size", 20)
+	fever_btn.add_theme_font_size_override("font_size", 19)
 	fever_btn.pressed.connect(func(): _spin_wheel(true))
-	root_vbox.add_child(fever_btn)
+	battle_view.add_child(fever_btn)
 
 	spin_btn = Button.new()
-	spin_btn.custom_minimum_size = Vector2(0, 84)
-	spin_btn.add_theme_font_size_override("font_size", 24)
+	spin_btn.custom_minimum_size = Vector2(0, 82)
+	spin_btn.add_theme_font_size_override("font_size", 23)
 	spin_btn.pressed.connect(func(): _spin_wheel(false))
-	root_vbox.add_child(spin_btn)
+	battle_view.add_child(spin_btn)
+
+func _rebuild_battle_gadget_strip() -> void:
+	_clear_children(gadget_row)
+	gadget_buttons.clear()
+	var eq_g: Array = SaveManager.meta.get("equipped_gadgets", ["step_back", "step_fwd", "hi_lo", "echo_copy", "emp_defuse"])
+	for gid in eq_g:
+		var g_str := str(gid)
+		var gb := Button.new()
+		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gb.custom_minimum_size = Vector2(0, 66)
+		gb.add_theme_font_size_override("font_size", 16)
+		gb.pressed.connect(func(): _on_gadget_pressed(g_str))
+		gadget_row.add_child(gb)
+		gadget_buttons[g_str] = gb
 
 func _on_gadget_pressed(gid: String) -> void:
 	if gid == "hi_lo":
@@ -197,16 +625,19 @@ func _spin_wheel(is_train: bool) -> void:
 			return
 		engine.gold -= cost
 		engine.wheel.spin_count += 1
+		AudioManager.play_sfx("coin")
 
 	engine.spinning = true
 	hilo_bar.visible = false
-	var target := engine.wheel.pick_weighted_target(0)
+	var dragon_t1 := int(SaveManager.meta.get("hero_talents", {}).get("dragon_1", 0))
+	var target := engine.wheel.pick_weighted_target(dragon_t1)
 	var steps := maxi(16, 16 + ((target - engine.wheel.cursor_idx + 16) % 16))
 	for s in range(1, steps + 1):
 		engine.wheel.cursor_idx = (engine.wheel.cursor_idx + 1) % 16
-		_refresh_ui()
+		AudioManager.play_sfx("tick")
+		_refresh_battle_ui()
 		var p := float(s) / float(steps)
-		var delay := 0.085 if p > 0.85 else (0.045 if p > 0.7 else 0.02)
+		var delay := 0.08 if p > 0.85 else (0.042 if p > 0.7 else 0.018)
 		await get_tree().create_timer(delay / engine.speed_mult).timeout
 
 	engine.spinning = false
@@ -218,71 +649,237 @@ func _spin_wheel(is_train: bool) -> void:
 				queue.append(ti)
 	engine.resolve_slots(queue)
 
-func _refresh_ui() -> void:
-	hud_label.text = "🏰 %d/%d  ·  🪙 %d  ·  ⚔️ %d/%d  ·  F%d W%d/%d" % [
+func _refresh_battle_ui() -> void:
+	if screen_mode != "battle" or engine.wheel == null:
+		return
+	hud_label.text = "🏰%d/%d · 🪙%d · ⚔️%d/%d · F%d W%d/%d" % [
 		engine.castle_hp, engine.castle_max_hp, engine.gold,
 		engine.army.size(), engine.army_cap, engine.floor_num, engine.wave_idx + 1, engine.waves.size()
 	]
 	fever_bar.value = engine.fever
+	master_atb_bar.visible = not engine.equip_bonuses.get("evo_skills", []).is_empty()
 	banner_label.text = engine.banner_text
 	fever_btn.visible = engine.fever >= 100 and not engine.spinning
 
-	for b_id in hero_branch_btns.keys():
-		hero_branch_btns[b_id].modulate = Color(1.0, 0.88, 0.4) if engine.hero_branch == b_id else Color(0.8, 0.8, 0.8)
-
-	# Update 16 wheel slots
-	var hero_short := "⚔️連續劍" if engine.hero_branch == "sword" else ("🐉召喚龍" if engine.hero_branch == "dragon" else "☄️流星雨")
+	var hero_short := "⚔️連續劍" if engine.hero_branch == "sword" else ("🐉召喚龍" if engine.hero_branch == "dragon" else ("☄️流星雨" if engine.hero_branch == "meteor" else "👑領主技"))
 	for i in range(16):
 		var s: Dictionary = engine.wheel.slots[i]
 		var def_id: String = s["def_id"]
 		var txt: String = hero_short if def_id == "hero_art" else str(SLOT_ICONS.get(def_id, def_id))
+		if int(s.get("level", 1)) > 1:
+			txt += "\nLv%d" % int(s["level"])
 		if bool(s["frozen"]):
-			txt = "❄️\n" + txt
+			txt = "❄️" + txt
 		wheel_buttons[i].text = txt
 		wheel_buttons[i].modulate = Color(1.0, 0.92, 0.35) if i == engine.wheel.cursor_idx else Color.WHITE
 
-	# Update enemies
-	for c in enemies_box.get_children():
-		c.queue_free()
+	_clear_children(enemies_box)
 	for en in engine.enemies:
 		var lbl := Label.new()
-		lbl.text = "%s  HP %d/%d  ATB %d%%  距%d" % [en["name"], en["hp"], en["max_hp"], int(en["atb"]), int(en["dist"])]
+		lbl.text = "%s HP %d/%d ATB %d%% 距%d" % [en["name"], en["hp"], en["max_hp"], int(en["atb"]), int(en["dist"])]
 		lbl.modulate = Color(0.5, 0.5, 0.5) if en["hp"] <= 0 else Color.WHITE
 		enemies_box.add_child(lbl)
 
-	# Update army
-	for c in army_grid.get_children():
-		c.queue_free()
+	_clear_children(army_grid)
 	for u in engine.army:
 		var lbl := Label.new()
 		lbl.text = "%s\nHP %d\n⚡%d%%" % [u["name"], u["hp"], int(u["ult"])]
 		army_grid.add_child(lbl)
 
-	# Update gadgets
-	var g_labels := { "step_back": "⏪後1格", "step_fwd": "⏩前1格", "hi_lo": "🎲比大小", "echo_copy": "⚡再召", "hero_lock": "🎯直達" }
 	for gid in gadget_buttons.keys():
 		var cnt: int = int(engine.gadgets.get(gid, 0))
-		gadget_buttons[gid].text = "%s\n(%d)" % [g_labels[gid], cnt]
+		gadget_buttons[gid].text = "%s\n(%d)" % [str(GADGET_SHORT.get(gid, gid)), cnt]
 		gadget_buttons[gid].disabled = engine.spinning or cnt <= 0
 
 	_update_live_spin_btn()
 
 func _update_live_spin_btn() -> void:
+	if engine.wheel == null:
+		return
 	var cost := engine.get_current_spin_cost()
 	var can_spin := (not engine.spinning) and (engine.gold >= cost)
 	spin_btn.disabled = not can_spin
 	spin_btn.text = "🎰 跑燈中..." if engine.spinning else ("🪙 投幣 %d 直接召喚（第%d抽）" % [cost, engine.wheel.spin_count + 1] if can_spin else "🪙 儲幣中 (%d / %d)" % [engine.gold, cost])
 
+func _on_battle_ended(victory: bool) -> void:
+	run_mgr.sync_after_battle(engine, victory)
+	if not victory:
+		run_won_flag = false
+		run_mgr.finish_run(false)
+		_switch_screen("result")
+		return
+	if run_mgr.mode != "endless" and run_mgr.floor_num >= run_mgr.max_floors:
+		run_won_flag = true
+		run_mgr.finish_run(true)
+		_switch_screen("result")
+		return
+	_switch_screen("reward")
+
+# ==============================================================================
+# 4. REWARD DRAFT / SHOP / CAMP / RESULT OVERLAYS
+# ==============================================================================
+func _render_reward() -> void:
+	_clear_children(overlay_view)
+	var title := Label.new()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.text = "🎁 戰利品三選一（F%d 勝利！）" % run_mgr.floor_num
+	overlay_view.add_child(title)
+
+	if not run_mgr.dropped_equip.is_empty():
+		var eq_def: Dictionary = GameData.equipment.get(run_mgr.dropped_equip["def_id"], {})
+		var drop_lbl := Label.new()
+		drop_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		drop_lbl.text = "👑 額外掉落主人裝備：【%s [T%d]】（已收入大廳裝備庫）" % [str(eq_def.get("name", "")), int(run_mgr.dropped_equip["tier"])]
+		overlay_view.add_child(drop_lbl)
+
+	if run_mgr.pending_place_def_id.is_empty():
+		for ch in run_mgr.reward_choices:
+			var cb := Button.new()
+			cb.custom_minimum_size = Vector2(0, 82)
+			cb.add_theme_font_size_override("font_size", 19)
+			cb.text = "%s\n%s" % [ch["title"], ch["desc"]]
+			var did: String = str(ch["def_id"])
+			cb.pressed.connect(func(): run_mgr.pending_place_def_id = did; _render_reward())
+			overlay_view.add_child(cb)
+
+		var skip_btn := Button.new()
+		skip_btn.text = "🪙 跳過獎勵，改領 +10 金幣前進"
+		skip_btn.custom_minimum_size = Vector2(0, 56)
+		skip_btn.pressed.connect(func():
+			run_mgr.gold += 10
+			run_mgr.advance_floor()
+			_switch_screen("map")
+		)
+		overlay_view.add_child(skip_btn)
+	else:
+		_render_slot_picker(func():
+			run_mgr.advance_floor()
+			_switch_screen("map")
+		)
+
+func _render_shop() -> void:
+	_clear_children(overlay_view)
+	var hdr := Label.new()
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 22)
+	hdr.text = "🛒 星運黑市商店  ·  🪙 %d 金幣  ·  🏰 %d/%d" % [run_mgr.gold, run_mgr.castle_hp, run_mgr.castle_max_hp]
+	overlay_view.add_child(hdr)
+
+	if not run_mgr.pending_place_def_id.is_empty():
+		_render_slot_picker(func(): _render_shop())
+		return
+
+	if not status_toast.is_empty():
+		var t := Label.new()
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t.text = status_toast
+		overlay_view.add_child(t)
+
+	for i in range(run_mgr.shop_stock.size()):
+		var it: Dictionary = run_mgr.shop_stock[i]
+		var sb := Button.new()
+		sb.custom_minimum_size = Vector2(0, 62)
+		sb.disabled = bool(it["sold"]) or run_mgr.gold < int(it["price"])
+		sb.text = "%s — %s" % [it["name"], "已售罄" if bool(it["sold"]) else "🪙 %d" % int(it["price"])]
+		var idx := i
+		sb.pressed.connect(func():
+			var res := run_mgr.buy_shop_item(idx)
+			status_toast = str(res.get("msg", ""))
+			_render_shop()
+		)
+		overlay_view.add_child(sb)
+
+	var leave_btn := Button.new()
+	leave_btn.text = "➡️ 離開商店，前往下一層"
+	leave_btn.custom_minimum_size = Vector2(0, 64)
+	leave_btn.pressed.connect(func():
+		status_toast = ""
+		run_mgr.advance_floor()
+		_switch_screen("map")
+	)
+	overlay_view.add_child(leave_btn)
+
+func _render_camp() -> void:
+	_clear_children(overlay_view)
+	var hdr := Label.new()
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 24)
+	hdr.text = "🔥 前線營火  ·  🏰 %d/%d HP" % [run_mgr.castle_hp, run_mgr.castle_max_hp]
+	overlay_view.add_child(hdr)
+
+	var heal_btn := Button.new()
+	heal_btn.text = "💚 主城緊急修復（恢復 35% 最大生命）"
+	heal_btn.custom_minimum_size = Vector2(0, 84)
+	heal_btn.pressed.connect(func():
+		status_toast = run_mgr.camp_heal()
+		run_mgr.advance_floor()
+		_switch_screen("map")
+	)
+	overlay_view.add_child(heal_btn)
+
+	var ench_btn := Button.new()
+	ench_btn.text = "🧲 營火免費附魔（隨機兵格獲得 x3 磁吸權重）"
+	ench_btn.custom_minimum_size = Vector2(0, 84)
+	ench_btn.pressed.connect(func():
+		status_toast = run_mgr.camp_enchant_random()
+		run_mgr.advance_floor()
+		_switch_screen("map")
+	)
+	overlay_view.add_child(ench_btn)
+
+func _render_slot_picker(on_done: Callable) -> void:
+	var hint := Label.new()
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.text = "👇 點選輪盤任一格置入【%s】（點相同兵格則直接升級！）" % str(SLOT_ICONS.get(run_mgr.pending_place_def_id, run_mgr.pending_place_def_id))
+	overlay_view.add_child(hint)
+
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for i in range(16):
+		var s: Dictionary = run_mgr.wheel.slots[i]
+		var b := Button.new()
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 74)
+		b.disabled = (s["def_id"] == "hero_art")
+		b.text = "#%d %s\nLv.%d" % [i + 1, str(SLOT_ICONS.get(s["def_id"], s["def_id"])), int(s["level"])]
+		var idx := i
+		b.pressed.connect(func():
+			status_toast = run_mgr.place_or_upgrade_slot(idx, run_mgr.pending_place_def_id)
+			run_mgr.pending_place_def_id = ""
+			on_done.call()
+		)
+		grid.add_child(b)
+	overlay_view.add_child(grid)
+
+func _render_result() -> void:
+	_clear_children(overlay_view)
+	var hdr := Label.new()
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 28)
+	hdr.text = ("🏆 遠征大捷！" if run_won_flag else "💀 主城淪陷！") + "\n抵達層數：F%d  ·  勝場：%d\n🎟️ 結算獲得 +%d 星運代幣" % [
+		run_mgr.floor_num, run_mgr.battles_won, run_mgr.last_earned_tokens
+	]
+	overlay_view.add_child(hdr)
+
+	var retry_btn := Button.new()
+	retry_btn.text = "🔄 立即再戰一局"
+	retry_btn.custom_minimum_size = Vector2(0, 76)
+	retry_btn.add_theme_font_size_override("font_size", 20)
+	retry_btn.pressed.connect(func(): _launch_run(run_mgr.mode))
+	overlay_view.add_child(retry_btn)
+
+	var lobby_btn := Button.new()
+	lobby_btn.text = "🏛️ 返回大廳升級天賦 / 合成裝備"
+	lobby_btn.custom_minimum_size = Vector2(0, 76)
+	lobby_btn.add_theme_font_size_override("font_size", 20)
+	lobby_btn.pressed.connect(func(): _switch_screen("lobby"))
+	overlay_view.add_child(lobby_btn)
+
+func _clear_children(node: Node) -> void:
+	for c in node.get_children():
+		c.queue_free()
+
 func _append_log(msg: String) -> void:
 	log_label.append_text(msg + "\n")
-
-func _on_battle_ended(victory: bool) -> void:
-	if victory:
-		var next_f := engine.floor_num + 1
-		banner_label.text = "🏆 勝利！2 秒後自動進入第 %d 層..." % next_f
-		await get_tree().create_timer(2.0).timeout
-		engine.start_battle(next_f, engine.difficulty_id, engine.hero_branch)
-	else:
-		banner_label.text = "💀 主城淪陷！3 秒後重新挑戰第 1 層..."
-		await get_tree().create_timer(3.0).timeout
-		engine.start_battle(1, engine.difficulty_id, engine.hero_branch)
