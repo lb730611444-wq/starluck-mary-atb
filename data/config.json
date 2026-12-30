@@ -1,0 +1,23 @@
+{
+  "schema_version": "4.4",
+  "wheel_size": 16,
+  "base_spin_cost": 8,
+  "min_spin_cost": 4,
+  "spin_cost_linear_step": 2,
+  "spin_cost_quad_div": 3,
+  "base_coin_per_sec": 1.6,
+  "coin_per_sec_per_lv": 0.30,
+  "base_castle_hp": 65,
+  "castle_hp_per_lv": 14,
+  "base_army_cap": 5,
+  "difficulties": {
+    "normal": { "name": "標準", "hp_mult": 1.0,  "dmg_mult": 1.0,  "spd_mult": 1.0,  "token_mult": 1.0 },
+    "hard":   { "name": "困難", "hp_mult": 1.25, "dmg_mult": 1.20, "spd_mult": 1.08, "token_mult": 1.45 },
+    "hell":   { "name": "地獄", "hp_mult": 1.55, "dmg_mult": 1.42, "spd_mult": 1.15, "token_mult": 2.0 }
+  },
+  "chassis": {
+    "engineer":   { "name": "改裝工程機", "unlock_cost": 0,  "lamp_count": 1, "spin_cost": 7, "gamble_rate": 0.50, "fever_mult": 1.0,  "start_magnets": 2, "bonus_gadgets": { "step_fwd": 1, "step_back": 1 } },
+    "twin_train": { "name": "雙燈列車機", "unlock_cost": 40, "lamp_count": 2, "spin_cost": 8, "gamble_rate": 0.50, "fever_mult": 1.35, "start_magnets": 0, "bonus_gadgets": { "echo_copy": 1 } },
+    "gambler":    { "name": "黃金賭徒機", "unlock_cost": 45, "lamp_count": 1, "spin_cost": 8, "gamble_rate": 0.62, "fever_mult": 1.15, "start_magnets": 0, "bonus_gadgets": { "hi_lo": 2 } }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "branches": ["sword", "dragon", "meteor"],
+  "nodes": [
+    { "id": "root",       "branch": null,     "tier": 0, "name": "領主覺醒",           "max_lv": 3, "base_cost": 12, "step_cost": 14, "req": null },
+    { "id": "sword_1",    "branch": "sword",  "tier": 1, "name": "銳刃劍氣",           "max_lv": 2, "base_cost": 12, "step_cost": 14, "req": "root" },
+    { "id": "sword_2",    "branch": "sword",  "tier": 2, "name": "破甲連斬",           "max_lv": 2, "base_cost": 20, "step_cost": 18, "req": "sword_1" },
+    { "id": "sword_ult",  "branch": "sword",  "tier": 3, "name": "最終奧義・連續劍",   "max_lv": 1, "base_cost": 35, "step_cost": 0,  "req": "sword_2",  "capstone": true },
+    { "id": "dragon_1",   "branch": "dragon", "tier": 1, "name": "龍血共鳴",           "max_lv": 2, "base_cost": 12, "step_cost": 14, "req": "root" },
+    { "id": "dragon_2",   "branch": "dragon", "tier": 2, "name": "龍焰吐息",           "max_lv": 2, "base_cost": 20, "step_cost": 18, "req": "dragon_1" },
+    { "id": "dragon_ult", "branch": "dragon", "tier": 3, "name": "最終奧義・召喚龍",   "max_lv": 1, "base_cost": 35, "step_cost": 0,  "req": "dragon_2", "capstone": true },
+    { "id": "meteor_1",   "branch": "meteor", "tier": 1, "name": "星輝聚能",           "max_lv": 2, "base_cost": 12, "step_cost": 14, "req": "root" },
+    { "id": "meteor_2",   "branch": "meteor", "tier": 2, "name": "天星轟擊",           "max_lv": 2, "base_cost": 20, "step_cost": 18, "req": "meteor_1" },
+    { "id": "meteor_ult", "branch": "meteor", "tier": 3, "name": "最終奧義・流星雨",   "max_lv": 1, "base_cost": 35, "step_cost": 0,  "req": "meteor_2", "capstone": true }
+  ]
+}

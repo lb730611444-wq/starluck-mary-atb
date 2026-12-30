@@ -1,0 +1,21 @@
+{
+  "units": [
+    { "id": "shield_guard", "name": "鐵盾衛兵", "cat": "front",  "factions": ["iron"],            "base_hp": 26, "hp_per_lv": 7, "base_atk": 4,  "atk_per_lv": 2, "spd": 0.90, "knockback": 0.4,  "ult_name": "絕對壁壘", "unlocked_by_default": true,  "unlock_cost": 0 },
+    { "id": "paladin",      "name": "聖殿騎士", "cat": "front",  "factions": ["iron", "light"],   "base_hp": 24, "hp_per_lv": 6, "base_atk": 6,  "atk_per_lv": 2, "spd": 1.00, "knockback": 0.35, "ult_name": "神聖審判", "unlocked_by_default": true,  "unlock_cost": 0 },
+    { "id": "archer",       "name": "精靈弓手", "cat": "ranged", "factions": ["light"],           "base_hp": 12, "hp_per_lv": 3, "base_atk": 6,  "atk_per_lv": 3, "spd": 1.32, "ult_name": "流星箭雨", "unlocked_by_default": true,  "unlock_cost": 0 },
+    { "id": "assassin",     "name": "影刃刺客", "cat": "ranged", "factions": ["shadow"],          "base_hp": 11, "hp_per_lv": 3, "base_atk": 9,  "atk_per_lv": 4, "spd": 1.50, "target_lowest": true, "ult_name": "影舞斬殺", "unlocked_by_default": true,  "unlock_cost": 0 },
+    { "id": "pyro_mage",    "name": "烈焰法師", "cat": "magic",  "factions": ["flame"],           "base_hp": 12, "hp_per_lv": 3, "base_atk": 6,  "atk_per_lv": 2, "spd": 0.92, "aoe_atk": true,  "ult_name": "隕石天降", "unlocked_by_default": true,  "unlock_cost": 0 },
+    { "id": "cleric",       "name": "聖光牧師", "cat": "magic",  "factions": ["light"],           "base_hp": 14, "hp_per_lv": 4, "base_atk": 0,  "base_heal": 9,  "heal_per_lv": 3, "spd": 1.05, "ult_name": "奇蹟復甦", "unlocked_by_default": true,  "unlock_cost": 0 },
+    { "id": "venom_ranger", "name": "劇毒游俠", "cat": "magic",  "factions": ["shadow"],          "base_hp": 12, "hp_per_lv": 3, "base_atk": 4,  "atk_per_lv": 2, "base_poison": 3, "poison_per_lv": 1, "spd": 1.18, "ult_name": "劇毒瘟疫", "unlocked_by_default": true,  "unlock_cost": 0 },
+    { "id": "dragon_rider", "name": "炎龍騎士", "cat": "ranged", "factions": ["flame", "iron"],   "base_hp": 28, "hp_per_lv": 7, "base_atk": 10, "atk_per_lv": 4, "spd": 1.15, "aoe_atk": true, "always_ult": true, "ult_name": "滅世龍息", "unlocked_by_default": false, "unlock_cost": 40 },
+    { "id": "mythic_magma", "name": "熔岩巨神兵", "cat": "front",  "factions": ["iron", "flame"], "base_hp": 78, "base_atk": 16, "spd": 1.05, "aoe_atk": true, "is_mythic": true, "always_ult": true, "ult_name": "火山爆發" },
+    { "id": "mythic_plague","name": "瘟疫獵手",   "cat": "ranged", "factions": ["shadow", "light"],"base_hp": 42, "base_atk": 13, "base_poison": 5, "spd": 1.45, "is_mythic": true, "always_ult": true, "ult_name": "天災齊射" },
+    { "id": "mythic_seraph","name": "熾天使",     "cat": "magic",  "factions": ["light", "iron"], "base_hp": 50, "base_atk": 14, "base_heal": 12, "spd": 1.20, "aoe_atk": true, "is_mythic": true, "always_ult": true, "ult_name": "天國聖詠" },
+    { "id": "elder_dragon", "name": "遠古聖龍",   "cat": "front",  "factions": ["flame", "iron"], "base_hp": 88, "base_atk": 18, "spd": 1.22, "aoe_atk": true, "is_mythic": true, "is_hero_summon": true, "always_ult": true, "ult_name": "滅世龍息" }
+  ],
+  "mythic_recipes": [
+    { "id": "r_magma",  "need": ["shield_guard", "pyro_mage"], "result": "mythic_magma" },
+    { "id": "r_plague", "need": ["archer", "venom_ranger"],    "result": "mythic_plague" },
+    { "id": "r_seraph", "need": ["paladin", "cleric"],         "result": "mythic_seraph" }
+  ]
+}

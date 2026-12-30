@@ -1,0 +1,13 @@
+{
+  "max_equipped": 5,
+  "gadgets": [
+    { "id": "step_fwd",      "name": "往前一格", "base_charges": 2, "shop_price": 12, "unlock_cost": 0,  "max_lv": 3, "upg_base": 14, "upg_step": 16 },
+    { "id": "step_back",     "name": "往後一格", "base_charges": 2, "shop_price": 12, "unlock_cost": 0,  "max_lv": 3, "upg_base": 14, "upg_step": 16 },
+    { "id": "hi_lo",         "name": "比大小",   "base_charges": 2, "shop_price": 14, "unlock_cost": 0,  "max_lv": 3, "upg_base": 16, "upg_step": 18 },
+    { "id": "echo_copy",     "name": "鏡像再召", "base_charges": 1, "shop_price": 16, "unlock_cost": 0,  "max_lv": 3, "upg_base": 18, "upg_step": 20 },
+    { "id": "emp_defuse",    "name": "磁波拆彈", "base_charges": 1, "shop_price": 10, "unlock_cost": 0,  "max_lv": 3, "upg_base": 14, "upg_step": 16 },
+    { "id": "time_freeze",   "name": "時間凍結", "base_charges": 1, "shop_price": 15, "unlock_cost": 22, "max_lv": 3, "upg_base": 18, "upg_step": 20, "duration_sec": 4.5 },
+    { "id": "wheel_shuffle", "name": "全盤重洗", "base_charges": 1, "shop_price": 14, "unlock_cost": 20, "max_lv": 3, "upg_base": 16, "upg_step": 18, "gold_bonus": 6, "ult_bonus": 25 },
+    { "id": "hero_lock",     "name": "主角直達", "base_charges": 1, "shop_price": 18, "unlock_cost": 28, "max_lv": 3, "upg_base": 22, "upg_step": 24 }
+  ]
+}

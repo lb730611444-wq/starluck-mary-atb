@@ -1,0 +1,12 @@
+{
+  "enemies": [
+    { "id": "goblin_squad", "name": "哥布林先鋒",   "hp": 46,  "spd": 1.04, "bounty": 7,  "pattern": [{ "type": "attack", "val": 9 }, { "type": "shield_attack", "shield": 8, "val": 8 }] },
+    { "id": "orc_sapper",   "name": "獸人爆破兵",   "hp": 44,  "spd": 0.96, "bounty": 8,  "pattern": [{ "type": "attack", "val": 11 }, { "type": "plant_bomb", "val": 8, "count": 1 }] },
+    { "id": "iron_ogre",    "name": "重裝食人魔",   "hp": 86,  "spd": 0.78, "bounty": 11, "pattern": [{ "type": "shield_attack", "shield": 12, "val": 11 }, { "type": "attack", "val": 18 }] },
+    { "id": "frost_lich",   "name": "寒冰巫妖",     "hp": 62,  "spd": 0.98, "bounty": 12, "pattern": [{ "type": "freeze_slot", "val": 9 }, { "type": "aoe", "val": 7 }] },
+    { "id": "gold_taxman",  "name": "黃金稅官",     "hp": 54,  "spd": 1.12, "bounty": 16, "pattern": [{ "type": "tax_steal", "val": 8, "steal": 3 }, { "type": "shield_attack", "shield": 10, "val": 9 }] },
+    { "id": "thorn_golem",  "name": "荊棘魔像",     "hp": 96,  "spd": 0.82, "bounty": 13, "pattern": [{ "type": "reflect_shield", "shield": 14, "reflect": 4, "val": 10 }, { "type": "attack", "val": 16 }] },
+    { "id": "elite_warden", "name": "千術典獄長",   "hp": 138, "spd": 1.00, "bounty": 18, "has_rage": true, "pattern": [{ "type": "plant_bomb", "val": 12 }, { "type": "freeze_slot", "val": 11 }, { "type": "aoe", "val": 8 }, { "type": "attack", "val": 20 }] },
+    { "id": "boss_citadel", "name": "赤紅攻城巨獸", "hp": 245, "spd": 0.92, "bounty": 35, "has_rage": true, "pattern": [{ "type": "plant_bomb", "val": 14, "count": 2 }, { "type": "aoe", "val": 9 }, { "type": "summon_charge" }, { "type": "attack", "val": 28 }] }
+  ]
+}

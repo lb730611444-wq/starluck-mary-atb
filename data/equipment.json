@@ -1,0 +1,29 @@
+{
+  "tiers": {
+    "1": { "name": "普通",   "mult": 1.0 },
+    "2": { "name": "精良",   "mult": 1.6 },
+    "3": { "name": "史詩",   "mult": 2.35 },
+    "4": { "name": "傳說",   "mult": 3.3 },
+    "5": { "name": "超進化", "mult": 4.5 }
+  },
+  "items": [
+    { "id": "iron_sword",       "name": "指揮鐵劍",     "slot": "weapon",    "base_drop": true, "stats": { "ally_atk": 2 } },
+    { "id": "wind_wand",        "name": "疾風短杖",     "slot": "weapon",    "base_drop": true, "stats": { "ally_spd_pct": 8, "ult_charge_pct": 10 } },
+    { "id": "iron_plate",       "name": "鐵壁鎧甲",     "slot": "armor",     "base_drop": true, "stats": { "castle_hp": 14 } },
+    { "id": "thorn_cloak",      "name": "荊棘斗篷",     "slot": "armor",     "base_drop": true, "stats": { "castle_hp": 8, "thorns_poison": 1 } },
+    { "id": "flame_emblem",     "name": "熾炎徽章",     "slot": "accessory", "base_drop": true, "stats": { "ally_atk": 1, "ult_charge_pct": 12 } },
+    { "id": "pocket_watch",     "name": "精密懷錶",     "slot": "accessory", "base_drop": true, "stats": { "ally_spd_pct": 10 } },
+    { "id": "gold_abacus",      "name": "黃金算盤",     "slot": "accessory", "base_drop": true, "stats": { "coin_per_sec": 0.16 } },
+    { "id": "venom_ring",       "name": "淬毒指環",     "slot": "accessory", "base_drop": true, "stats": { "thorns_poison": 1, "ally_atk": 1 } },
+    { "id": "evo_skyfire_blade","name": "焚天指揮劍",   "slot": "weapon",    "is_evo": true, "evo_skill": "skyfire",    "stats": { "ally_atk": 10, "ult_charge_pct": 25 } },
+    { "id": "evo_eternal_aegis","name": "永恆神盾甲",   "slot": "armor",     "is_evo": true, "evo_skill": "aegis",      "stats": { "castle_hp": 50, "ally_spd_pct": 22 } },
+    { "id": "evo_greed_scepter","name": "貪婪帝王權杖", "slot": "weapon",    "is_evo": true, "evo_skill": "tax",        "stats": { "coin_per_sec": 0.70, "spin_discount": 2, "kill_ult_boost": 25, "ally_spd_pct": 12 } },
+    { "id": "evo_plague_mantle","name": "劇毒霸主戰衣", "slot": "armor",     "is_evo": true, "evo_skill": "plague_det", "stats": { "castle_hp": 32, "thorns_poison": 3, "ally_atk": 5 } }
+  ],
+  "evolutions": [
+    { "id": "evo_1", "need": ["iron_sword", "flame_emblem"], "min_tier": 2, "result": "evo_skyfire_blade" },
+    { "id": "evo_2", "need": ["iron_plate", "pocket_watch"], "min_tier": 2, "result": "evo_eternal_aegis" },
+    { "id": "evo_3", "need": ["wind_wand",  "gold_abacus"],  "min_tier": 2, "result": "evo_greed_scepter" },
+    { "id": "evo_4", "need": ["thorn_cloak","venom_ring"],   "min_tier": 2, "result": "evo_plague_mantle" }
+  ]
+}
