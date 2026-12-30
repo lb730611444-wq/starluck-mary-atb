@@ -7,6 +7,7 @@ extends Node
 signal state_changed()
 signal battle_log(message: String)
 signal vfx_requested(vfx_type: String, payload: Dictionary)
+signal action_fx(fx: Dictionary)
 signal battle_ended(victory: bool)
 
 var wheel: WheelEngine
@@ -289,7 +290,7 @@ func _damage_enemy(idx: int, dmg: int, pierce: bool = false) -> void:
 	en["hp"] = maxi(0, en["hp"] - rem)
 	if rem > 0:
 		AudioManager.play_sfx("hit")
-		emit_signal("vfx_requested", "float_text", { "text": ("⚡-%d" if pierce else "-%d") % rem, "zone": "enemy", "color": Color(1.0, 0.78, 0.25) if pierce else Color(1.0, 0.38, 0.38) })
+		emit_signal("action_fx", { "type": "enemy_hit", "enemy_idx": idx, "dmg": rem, "pierce": pierce })
 	if en["reflect"] > 0 and not army.is_empty() and not pierce:
 		_damage_ally(army[0], en["reflect"])
 	if en["hp"] <= 0:
@@ -314,7 +315,7 @@ func _damage_ally(u: Dictionary, raw_dmg: int) -> void:
 		var u_mult := 1.0 + float(equip_bonuses.get("ult_charge_pct", 0)) / 100.0
 		u["ult"] = minf(100.0, float(u["ult"]) + 20.0 * u_mult)
 	if dmg > 0:
-		emit_signal("vfx_requested", "float_text", { "text": "-%d" % dmg, "zone": "ally", "color": Color(1.0, 0.32, 0.32) })
+		emit_signal("action_fx", { "type": "ally_hit", "uid": int(u["uid"]), "dmg": dmg })
 	if u["hp"] <= 0:
 		army.erase(u)
 		emit_signal("battle_log", "💨 我方【%s】陣亡！" % u["name"])
@@ -328,7 +329,8 @@ func _execute_ally_action(u: Dictionary) -> void:
 		AudioManager.play_sfx("ult")
 		emit_signal("battle_log", banner_text)
 		emit_signal("vfx_requested", "burst", { "color": Color(1.0, 0.78, 0.2) })
-		for i in range(enemies.size()):
+		emit_signal("action_fx", { "type": "ally_attack", "uid": int(u["uid"]), "unit_id": str(u["unit_id"]), "target_idx": get_alive_target_idx(false), "ult": true })
+		for i: int in range(enemies.size()):
 			if enemies[i]["hp"] > 0:
 				_damage_enemy(i, int(round(bd * 2.3)))
 		return
@@ -340,14 +342,18 @@ func _execute_ally_action(u: Dictionary) -> void:
 		for x in army:
 			if x["hp"] < x["max_hp"]:
 				x["hp"] = mini(x["max_hp"], x["hp"] + int(u["heal"]))
+				emit_signal("action_fx", { "type": "ally_heal", "uid": int(x["uid"]) })
 				break
 	if int(u["atk"]) > 0:
 		if bool(def.get("aoe_atk", false)):
-			for i in range(enemies.size()):
+			var first_ti := get_alive_target_idx(false)
+			emit_signal("action_fx", { "type": "ally_attack", "uid": int(u["uid"]), "unit_id": str(u["unit_id"]), "target_idx": first_ti, "ult": false })
+			for i: int in range(enemies.size()):
 				if enemies[i]["hp"] > 0:
 					_damage_enemy(i, int(u["atk"]))
 		else:
 			var ti := get_alive_target_idx(bool(def.get("target_lowest", false)))
+			emit_signal("action_fx", { "type": "ally_attack", "uid": int(u["uid"]), "unit_id": str(u["unit_id"]), "target_idx": ti, "ult": false })
 			_damage_enemy(ti, int(u["atk"]))
 			if int(u["poison"]) > 0 and ti < enemies.size() and enemies[ti]["hp"] > 0:
 				enemies[ti]["poison"] += int(u["poison"])
@@ -421,6 +427,7 @@ func _execute_enemy_action(en: Dictionary) -> void:
 			_enemy_hit(en, val)
 
 func _enemy_hit(en: Dictionary, dmg: int) -> void:
+	var ei := enemies.find(en)
 	var tp := int(equip_bonuses.get("thorns_poison", 0))
 	if tp > 0 and en["hp"] > 0:
 		en["poison"] += tp
@@ -430,12 +437,14 @@ func _enemy_hit(en: Dictionary, dmg: int) -> void:
 			if u["cat"] == "front":
 				target = u
 				break
+		emit_signal("action_fx", { "type": "enemy_attack", "enemy_idx": ei, "def_id": str(en["def_id"]), "target_uid": int(target["uid"]), "castle": false })
 		_damage_ally(target, dmg)
 	else:
 		var cdmg := int(round(float(dmg) * (1.5 if en["dist"] == 0 else 1.0)))
 		castle_hp = maxi(0, castle_hp - cdmg)
 		fever = mini(100, fever + 14)
 		AudioManager.play_sfx("fail")
+		emit_signal("action_fx", { "type": "enemy_attack", "enemy_idx": ei, "def_id": str(en["def_id"]), "castle": true })
 		emit_signal("vfx_requested", "shake", {})
 		emit_signal("vfx_requested", "float_text", { "text": "🏰-%d" % cdmg, "zone": "ally", "color": Color(1.0, 0.25, 0.25) })
 
@@ -481,6 +490,7 @@ func summon_unit(unit_id: String, eff_lv: int = 1, star: int = 1, bet_boost: boo
 	army.append(unit)
 	army.sort_custom(func(a, b): return (0 if a["cat"] == "front" else 1) < (0 if b["cat"] == "front" else 1))
 	AudioManager.play_sfx("summon")
+	emit_signal("action_fx", { "type": "summon", "uid": int(unit["uid"]) })
 
 func cast_hero_art(power_mult: float = 1.0) -> void:
 	fever = mini(100, fever + 16)

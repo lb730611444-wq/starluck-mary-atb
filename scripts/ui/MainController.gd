@@ -37,8 +37,7 @@ var fever_bar: ProgressBar
 var master_atb_bar: ProgressBar
 var banner_label: Label
 var altar_branch_lbl: Label
-var enemies_box: VBoxContainer
-var army_grid: GridContainer
+var battle_stage: BattleStage2D
 var wheel_cells: Array[Dictionary] = [] # { "panel": PanelContainer, "tex": TextureRect, "name": Label, "tag": Label, "freeze": ColorRect }
 var gadget_row: HBoxContainer
 var gadget_buttons: Dictionary = {}
@@ -48,8 +47,6 @@ var spin_btn: Button
 var log_label: RichTextLabel
 var pause_btn: Button
 var speed_btn: Button
-var enemy_atb_bars: Array = []
-var ally_atb_bars: Array = []
 
 const SLOT_SHORT := {
 	"shield_guard": "重裝盾兵", "paladin": "聖殿騎士", "archer": "精靈弓手", "assassin": "暗影刺客",
@@ -80,14 +77,6 @@ func _process(_delta: float) -> void:
 		return
 	coin_bar.value = engine.coin_frac * 100.0
 	master_atb_bar.value = engine.master_atb
-	for i: int in range(mini(enemy_atb_bars.size(), engine.enemies.size())):
-		var bar = enemy_atb_bars[i]
-		if is_instance_valid(bar):
-			bar.value = float(engine.enemies[i]["atb"])
-	for i: int in range(mini(ally_atb_bars.size(), engine.army.size())):
-		var bar = ally_atb_bars[i]
-		if is_instance_valid(bar):
-			bar.value = float(engine.army[i]["atb"])
 	_update_live_spin_btn()
 
 func _build_root_views() -> void:
@@ -817,33 +806,14 @@ func _build_battle_ui() -> void:
 	ArcadeTheme.style_bar(castle_hp_bar, Color("#10b981"), Color("#6ee7b7"))
 	stage_vb.add_child(castle_hp_bar)
 
-	# Spacious Split Battlefield: Left Allies vs Right Enemies!
-	var field_hb := HBoxContainer.new()
-	field_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	field_hb.add_theme_constant_override("separation", 10)
-	stage_vb.add_child(field_hb)
+	# Live Animated 2D Chibi Pixel-Sprite Battlefield Stage (Slotbound-Style!)
+	battle_stage = BattleStage2D.new()
+	battle_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	battle_stage.setup(engine)
+	stage_vb.add_child(battle_stage)
 
-	# Left: Ally Squad Portraits (3x2 grid)
-	var ally_sc := ScrollContainer.new()
-	ally_sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ally_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ally_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	army_grid = GridContainer.new()
-	army_grid.columns = 3
-	army_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	army_grid.add_theme_constant_override("h_separation", 5)
-	army_grid.add_theme_constant_override("v_separation", 5)
-	ally_sc.add_child(army_grid)
-	field_hb.add_child(ally_sc)
-
-	# Right: Clickable Enemy Monster Cards
-	enemies_box = VBoxContainer.new()
-	enemies_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	enemies_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	enemies_box.add_theme_constant_override("separation", 6)
-	field_hb.add_child(enemies_box)
-
-	# --- ZONE 2: MIDDLE 16-SLOT ILLUSTRATED LITTLE MARY WHEEL (~430px) ---
+	# --- ZONE 2: MIDDLE 16-SLOT PIXEL-SPRITE LITTLE MARY WHEEL (~430px) ---
 	var board_holder := Control.new()
 	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board_holder.size_flags_stretch_ratio = 1.25
@@ -866,9 +836,11 @@ func _build_battle_ui() -> void:
 		slot_p.add_child(inner)
 
 		var tex := TextureRect.new()
-		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tex.anchor_left = 0.08; tex.anchor_right = 0.92
+		tex.anchor_top = 0.04; tex.anchor_bottom = 0.72
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		inner.add_child(tex)
 
 		var freeze_ov := ColorRect.new()
@@ -879,13 +851,13 @@ func _build_battle_ui() -> void:
 
 		var ribbon := ColorRect.new()
 		ribbon.anchor_left = 0.0; ribbon.anchor_right = 1.0
-		ribbon.anchor_top = 0.68; ribbon.anchor_bottom = 1.0
+		ribbon.anchor_top = 0.70; ribbon.anchor_bottom = 1.0
 		ribbon.color = Color(0.03, 0.06, 0.14, 0.84)
 		inner.add_child(ribbon)
 
 		var name_lbl := Label.new()
 		name_lbl.anchor_left = 0.0; name_lbl.anchor_right = 1.0
-		name_lbl.anchor_top = 0.66; name_lbl.anchor_bottom = 1.0
+		name_lbl.anchor_top = 0.68; name_lbl.anchor_bottom = 1.0
 		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_font_size_override("font_size", 12)
@@ -925,7 +897,7 @@ func _build_battle_ui() -> void:
 	altar_branch_lbl.add_theme_font_size_override("font_size", 17)
 	altar_branch_lbl.add_theme_color_override("font_color", Color("#fce181"))
 	var sub_tip := Label.new()
-	sub_tip.text = "點擊上方怪物可鎖定集火 🎯"
+	sub_tip.text = "點擊上方怪物小人鎖定集火 🎯"
 	sub_tip.add_theme_font_size_override("font_size", 12)
 	sub_tip.add_theme_color_override("font_color", Color("#93c5fd"))
 	ht_vb.add_child(altar_branch_lbl); ht_vb.add_child(sub_tip)
@@ -1069,7 +1041,7 @@ func _refresh_battle_ui() -> void:
 	banner_label.text = engine.banner_text
 	fever_btn.visible = engine.fever >= 100 and not engine.spinning
 
-	# Refresh 16 Illustrated Wheel Cells
+	# Refresh 16 Pixel-Sprite Wheel Cells
 	for i: int in range(16):
 		var s: Dictionary = engine.wheel.slots[i]
 		var def_id: String = s["def_id"]
@@ -1078,7 +1050,7 @@ func _refresh_battle_ui() -> void:
 		var has_aura: bool = (int(adj["lv_bonus"]) > 0 or int(adj["shield_bonus"]) > 0 or int(adj["atb_bonus"]) > 0) and GameData.units.has(def_id)
 
 		var tex_node: TextureRect = cell["tex"]
-		tex_node.texture = ArcadeTheme.get_art(def_id)
+		tex_node.texture = ArcadeTheme.get_sprite(def_id)
 		var name_lbl: Label = cell["name"]
 		name_lbl.text = hero_short if def_id == "hero_art" else str(SLOT_SHORT.get(def_id, def_id))
 		var tags := ""
@@ -1093,147 +1065,6 @@ func _refresh_battle_ui() -> void:
 		var fz: ColorRect = cell["freeze"]
 		fz.visible = bool(s["frozen"])
 		ArcadeTheme.style_wheel_frame(cell["panel"], def_id, i == engine.wheel.cursor_idx, bool(s["frozen"]))
-
-	# Refresh Right Side: Spacious Clickable Enemy Portrait Cards
-	_clear_children(enemies_box)
-	enemy_atb_bars.clear()
-	for ei: int in range(engine.enemies.size()):
-		var en: Dictionary = engine.enemies[ei]
-		var dead := int(en["hp"]) <= 0
-		var is_target := (ei == engine.target_idx and not dead)
-		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", ArcadeTheme.make_box(
-			Color("#1b1024e8") if not dead else Color("#0e111cb0"),
-			Color("#fde047") if is_target else (Color("#f43f5e") if not dead else Color("#334155")),
-			10, 3 if is_target else 2, 5
-		))
-		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 6)
-		var port := ArcadeTheme.make_portrait(str(en["def_id"]), Vector2(58, 58), Color("#fde047") if is_target else Color("#f43f5e"), 2)
-		if dead:
-			port.modulate = Color(0.35, 0.35, 0.35, 0.7)
-		hb.add_child(port)
-
-		var vb := VBoxContainer.new()
-		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vb.add_theme_constant_override("separation", 3)
-
-		var status_str := ""
-		if int(en["shield"]) > 0:
-			status_str += " 🛡️%d" % int(en["shield"])
-		if int(en["poison"]) > 0:
-			status_str += " ☠️%d" % int(en["poison"])
-		var dist_str := "⚠️貼臉" if int(en["dist"]) == 0 else "距%d" % int(en["dist"])
-
-		var hdr_btn := Button.new()
-		hdr_btn.flat = true
-		hdr_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		hdr_btn.add_theme_font_size_override("font_size", 14)
-		hdr_btn.add_theme_color_override("font_color", Color("#64748b") if dead else (Color("#fef08a") if is_target else Color("#fecdd3")))
-		hdr_btn.text = "%s%s %s%s" % ["🎯" if is_target else "", en["name"], dist_str, status_str]
-		var idx_cap := ei
-		hdr_btn.pressed.connect(func():
-			if int(engine.enemies[idx_cap]["hp"]) > 0:
-				engine.target_idx = idx_cap
-				AudioManager.play_sfx("tick")
-				_refresh_battle_ui()
-		)
-		vb.add_child(hdr_btn)
-
-		var hp_lbl := Label.new()
-		hp_lbl.text = "HP %d / %d" % [int(en["hp"]), int(en["max_hp"])]
-		hp_lbl.add_theme_font_size_override("font_size", 12)
-		vb.add_child(hp_lbl)
-
-		var hp_b := ProgressBar.new()
-		hp_b.custom_minimum_size = Vector2(0, 9)
-		hp_b.show_percentage = false
-		hp_b.max_value = float(maxi(1, int(en["max_hp"])))
-		hp_b.value = float(en["hp"])
-		ArcadeTheme.style_bar(hp_b, Color("#ef4444"), Color("#fca5a5"))
-		vb.add_child(hp_b)
-
-		var atb_b := ProgressBar.new()
-		atb_b.custom_minimum_size = Vector2(0, 6)
-		atb_b.show_percentage = false
-		atb_b.max_value = 100.0
-		atb_b.value = float(en["atb"])
-		ArcadeTheme.style_bar(atb_b, Color("#38bdf8") if engine.enemy_freeze_timer > 0.0 else Color("#f59e0b"), Color("#fde68a"))
-		vb.add_child(atb_b)
-		enemy_atb_bars.append(atb_b)
-
-		if bool(en.get("has_rage", false)) and not dead:
-			var rage_b := ProgressBar.new()
-			rage_b.custom_minimum_size = Vector2(0, 5)
-			rage_b.show_percentage = false
-			rage_b.max_value = 100.0
-			rage_b.value = float(en.get("rage", 0.0))
-			ArcadeTheme.style_bar(rage_b, Color("#c026d3"), Color("#f0abfc"))
-			vb.add_child(rage_b)
-
-		hb.add_child(vb)
-		card.add_child(hb)
-		enemies_box.add_child(card)
-
-	# Refresh Left Side: Compact Illustrated Ally Unit Portrait Tiles (3-col, zero clutter!)
-	_clear_children(army_grid)
-	ally_atb_bars.clear()
-	for u in engine.army:
-		var is_front: bool = (str(u["cat"]) == "front")
-		var bcol := Color("#60a5fa") if is_front else Color("#34d399")
-		var ucard := PanelContainer.new()
-		ucard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ucard.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1833e6"), bcol, 8, 2, 3))
-		var uvb := VBoxContainer.new()
-		uvb.add_theme_constant_override("separation", 2)
-
-		var p_holder := Control.new()
-		p_holder.custom_minimum_size = Vector2(0, 62)
-		var p_tex := TextureRect.new()
-		p_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
-		p_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		p_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		p_tex.texture = ArcadeTheme.get_art(str(u["unit_id"]))
-		p_holder.add_child(p_tex)
-
-		var hp_badge := Label.new()
-		hp_badge.anchor_left = 0.0; hp_badge.anchor_right = 1.0
-		hp_badge.anchor_top = 0.65; hp_badge.anchor_bottom = 1.0
-		hp_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		hp_badge.add_theme_font_size_override("font_size", 11)
-		var star_t := "★%d " % int(u["star"]) if int(u["star"]) > 1 else ""
-		hp_badge.text = "%s%d" % [star_t, int(u["hp"])]
-		p_holder.add_child(hp_badge)
-		uvb.add_child(p_holder)
-
-		var uhp := ProgressBar.new()
-		uhp.custom_minimum_size = Vector2(0, 6)
-		uhp.show_percentage = false
-		uhp.max_value = float(maxi(1, int(u["max_hp"])))
-		uhp.value = float(u["hp"])
-		ArcadeTheme.style_bar(uhp, Color("#22c55e"), Color("#86efac"))
-		uvb.add_child(uhp)
-
-		var uatb := ProgressBar.new()
-		uatb.custom_minimum_size = Vector2(0, 5)
-		uatb.show_percentage = false
-		uatb.max_value = 100.0
-		uatb.value = float(u["atb"])
-		ArcadeTheme.style_bar(uatb, Color("#38bdf8"), Color("#bae6fd"))
-		uvb.add_child(uatb)
-		ally_atb_bars.append(uatb)
-
-		if bool(u["has_ult"]):
-			var uult := ProgressBar.new()
-			uult.custom_minimum_size = Vector2(0, 5)
-			uult.show_percentage = false
-			uult.max_value = 100.0
-			uult.value = float(u["ult"])
-			ArcadeTheme.style_bar(uult, Color("#facc15"), Color("#fef08a"))
-			uvb.add_child(uult)
-
-		ucard.add_child(uvb)
-		army_grid.add_child(ucard)
 
 	for gid in gadget_buttons.keys():
 		var cnt: int = int(engine.gadgets.get(gid, 0))
@@ -1455,10 +1286,11 @@ func _render_slot_picker(on_done: Callable) -> void:
 		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vb.alignment = BoxContainer.ALIGNMENT_CENTER
 		var pt := TextureRect.new()
-		pt.custom_minimum_size = Vector2(54, 54)
+		pt.custom_minimum_size = Vector2(58, 58)
 		pt.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pt.texture = ArcadeTheme.get_art(did)
+		pt.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		pt.texture = ArcadeTheme.get_sprite(did)
 		pt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var lb := Label.new()
 		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

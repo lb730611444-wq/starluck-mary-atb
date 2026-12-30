@@ -30,9 +30,32 @@ const ART_MAP := {
 	"supply_crate": "res://assets/art/supply_crate.jpg"
 }
 
+const SPRITE_MAP := {
+	"hero_lord": "res://assets/sprites/hero_lord.png",
+	"shield_guard": "res://assets/sprites/shield_guard.png",
+	"paladin": "res://assets/sprites/paladin.png",
+	"archer": "res://assets/sprites/archer.png",
+	"assassin": "res://assets/sprites/assassin.png",
+	"pyro_mage": "res://assets/sprites/pyro_mage.png",
+	"cleric": "res://assets/sprites/cleric.png",
+	"venom_ranger": "res://assets/sprites/venom_ranger.png",
+	"dragon_rider": "res://assets/sprites/elder_dragon.png",
+	"elder_dragon": "res://assets/sprites/elder_dragon.png",
+	"goblin_squad": "res://assets/sprites/gold_taxman.png",
+	"gold_taxman": "res://assets/sprites/gold_taxman.png",
+	"orc_sapper": "res://assets/sprites/orc_sapper.png",
+	"frost_lich": "res://assets/sprites/frost_lich.png",
+	"thorn_golem": "res://assets/sprites/thorn_golem.png",
+	"elite_warden": "res://assets/sprites/thorn_golem.png",
+	"boss_citadel": "res://assets/sprites/boss_citadel.png",
+	"hero_art": "res://assets/sprites/hero_art.png",
+	"boss_bomb": "res://assets/sprites/boss_bomb.png"
+}
+
 static var _cached_theme: Theme = null
 static var _cached_font: Font = null
 static var _tex_cache: Dictionary = {}
+static var _sprite_cache: Dictionary = {}
 
 static func get_art(key: String) -> Texture2D:
 	if _tex_cache.has(key):
@@ -43,6 +66,16 @@ static func get_art(key: String) -> Texture2D:
 	var tex := load(path) as Texture2D
 	_tex_cache[key] = tex
 	return tex
+
+static func get_sprite(key: String) -> Texture2D:
+	if _sprite_cache.has(key):
+		return _sprite_cache[key]
+	var path: String = str(SPRITE_MAP.get(key, ""))
+	if not path.is_empty() and ResourceLoader.exists(path):
+		var tex := load(path) as Texture2D
+		_sprite_cache[key] = tex
+		return tex
+	return get_art(key)
 
 static func get_font() -> Font:
 	if _cached_font != null:
