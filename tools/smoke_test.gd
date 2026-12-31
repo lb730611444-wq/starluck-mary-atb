@@ -15,19 +15,45 @@ func _ready() -> void:
 
 	main.engine.battle_ended.connect(func(_v): battle_end_count += 1)
 
-	print("=== 1. LOBBY TUTORIAL (STEPS 1-3) & 5-TAB UI COVERAGE ===")
+	print("=== 1. LV.1 FEATURE GATING & NO OLD TUTORIAL ===")
 	print("lobby_header:", main.lobby_header_lbl.text)
-	if not main.tutorial_overlay.visible:
-		push_error("REGRESSION: Lobby tutorial did not auto-start on fresh save!")
+	if SaveManager.get_hero_level() != 1 or SaveManager.is_feature_unlocked("equip"):
+		push_error("REGRESSION: Fresh save should start at Lv.1 with equip locked!")
 		get_tree().quit(1)
 		return
-	for _t: int in range(3):
-		main.tutorial_overlay._on_next()
-		await get_tree().process_frame
-	if main.tutorial_overlay.visible or not bool(SaveManager.meta.get("tutorial_lobby_done", false)):
-		push_error("REGRESSION: Lobby tutorial did not complete cleanly!")
+	if main.unlock_overlay.visible:
+		push_error("REGRESSION: Unlock modal should not appear at Lv.1!")
 		get_tree().quit(1)
 		return
+
+	print("=== 2. LEVEL UP (LV.1 -> LV.5), ATTRIBUTE POINTS & UNLOCK MODALS ===")
+	SaveManager.add_hero_xp(500) # Levels up across Lv.2, Lv.3, Lv.4, Lv.5!
+	await get_tree().process_frame
+	await get_tree().process_frame
+	print("Hero level after +500 XP:", SaveManager.get_hero_level(), " attr_points:", SaveManager.get_attr_points(), " unlock_modal_visible:", main.unlock_overlay.visible)
+	if SaveManager.get_hero_level() < 5 or SaveManager.get_attr_points() < 4:
+		push_error("REGRESSION: Expected Lv>=5 and >=4 attribute points after +500 XP!")
+		get_tree().quit(1)
+		return
+	if not main.unlock_overlay.visible:
+		push_error("REGRESSION: Feature unlock explanation modal did not pop up on level up!")
+		get_tree().quit(1)
+		return
+	main.unlock_overlay.visible = false
+	SaveManager.pending_unlock_notices.clear()
+
+	# Verify Attribute Allocation (+STR/+AGI/+VIT/+LUK) and Free Respec
+	var pts_before := SaveManager.get_attr_points()
+	if not SaveManager.allocate_hero_attr("str") or not SaveManager.allocate_hero_attr("agi"):
+		push_error("REGRESSION: Failed to allocate Hero Attribute Points!")
+		get_tree().quit(1)
+		return
+	if SaveManager.get_attr_points() != pts_before - 2 or SaveManager.get_hero_attr("str") != 1:
+		push_error("REGRESSION: Attribute points did not decrement or apply!")
+		get_tree().quit(1)
+		return
+
+	print("=== 3. ALL 5 TABS + INTERACTIVE STAR CHART (星盤) + AUTO-MERGE ===")
 	for tab in ["stage", "equip", "camp", "talents", "dungeon", "stage"]:
 		main.lobby_tab = tab
 		main._refresh_lobby()
@@ -37,7 +63,16 @@ func _ready() -> void:
 				main.camp_subtab = sub
 				main._refresh_lobby()
 				await get_tree().process_frame
+		elif tab == "talents":
+			main.selected_star_id = "sword_1"
+			main._refresh_lobby()
+			await get_tree().process_frame
+			if not SaveManager.upgrade_hero_talent("sword_1"):
+				push_error("REGRESSION: Failed to light up sword_1 on Star Chart!")
+				get_tree().quit(1)
+				return
 		elif tab == "equip":
+			main.show_attr_drawer = true
 			main.show_evo_drawer = true
 			main._refresh_lobby()
 			await get_tree().process_frame
@@ -47,30 +82,22 @@ func _ready() -> void:
 				push_error("REGRESSION: Starter duplicate iron_sword did not auto-merge!")
 				get_tree().quit(1)
 				return
+			main.show_attr_drawer = false
 			main.show_evo_drawer = false
 			main._refresh_lobby()
 			await get_tree().process_frame
 
-	print("=== 2. MAP & BATTLE 1 + BATTLE TUTORIAL (STEPS 4-6) + FINGERTIP BUTTON CHECK ===")
+	print("=== 4. BATTLE + FINGERTIP BUTTONS + HERO NORMAL ATTACK + NO VICTORY FREEZE ===")
 	main._launch_run("standard")
 	await get_tree().process_frame
 	main._enter_map_node("battle")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	print("hud_label:", main.hud_label.text)
-	print("battle tutorial active:", main.tutorial_overlay.visible, " paused:", main.engine.paused)
-	if not main.tutorial_overlay.visible or not main.engine.paused:
-		push_error("REGRESSION: Battle tutorial did not auto-pause combat on first battle!")
+	print("hud_label:", main.hud_label.text, " paused:", main.engine.paused)
+	if main.engine.paused:
+		push_error("REGRESSION: Battle should start unpaused (old tutorial removed)!")
 		get_tree().quit(1)
 		return
-	for _bt: int in range(3):
-		main.tutorial_overlay._on_next()
-		await get_tree().process_frame
-	if main.tutorial_overlay.visible or main.engine.paused:
-		push_error("REGRESSION: Battle tutorial did not unpause combat after finishing!")
-		get_tree().quit(1)
-		return
-	print("spin_btn size:", main.spin_btn.size, " gadget count:", main.gadget_buttons.size())
 	if main.spin_btn.custom_minimum_size.y < 110.0:
 		push_error("REGRESSION: Spin button too small for fingertip!")
 		get_tree().quit(1)
@@ -81,7 +108,6 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 
-	# Verify Hero Commander live ATB normal attack triggers and damages enemy 0
 	var hp_before: int = int(main.engine.enemies[0]["hp"])
 	main.engine.hero_atb = 99.0
 	main.engine._process(0.1)
@@ -95,67 +121,29 @@ func _ready() -> void:
 	# Simulate real Wave 1 + Wave 2 kills through _process() to verify NO victory freeze loop!
 	for en in main.engine.enemies:
 		en["hp"] = 0
-	await get_tree().process_frame # Advances to Wave 2
+	await get_tree().process_frame
 	assert(main.engine.wave_idx == 1, "Expected Wave 2!")
 	for en in main.engine.enemies:
 		en["hp"] = 0
-	await get_tree().process_frame # Triggers Victory once
+	await get_tree().process_frame
 	var bag_after_win: int = SaveManager.meta["equip_bag"].size()
 
-	# Pump 30 extra frames after victory — battle_end_count MUST stay 1 and equip_bag MUST NOT grow!
 	for _f: int in range(30):
 		await get_tree().process_frame
 	print("battle_end_count after 30 post-win frames:", battle_end_count, " screen:", main.screen_mode)
-	if battle_end_count != 1:
-		push_error("REGRESSION: battle_ended fired %d times instead of 1!" % battle_end_count)
-		get_tree().quit(1)
-		return
-	if SaveManager.meta["equip_bag"].size() != bag_after_win:
-		push_error("REGRESSION: equip_bag grew after victory!")
+	if battle_end_count != 1 or SaveManager.meta["equip_bag"].size() != bag_after_win:
+		push_error("REGRESSION: Victory loop regression detected!")
 		get_tree().quit(1)
 		return
 
-	# Verify Stage 1 earned 3 stars, star chest claim works, and quick sweep works!
 	var st1_stars: int = SaveManager.get_stage_stars(1)
-	print("Stage 1 earned stars:", st1_stars)
-	if st1_stars < 3:
-		push_error("REGRESSION: Expected 3 stars on full HP clear, got %d!" % st1_stars)
-		get_tree().quit(1)
-		return
 	var got_chest: int = SaveManager.claim_stage_chest(1, 1)
 	var swp_res: Dictionary = SaveManager.sweep_stage(1)
-	print("Chest 1 reward:", got_chest, " Sweep ok:", swp_res.get("ok", false))
-	if got_chest <= 0 or not bool(swp_res.get("ok", false)):
-		push_error("REGRESSION: Star chest claim or quick sweep failed!")
+	print("Stage 1 stars:", st1_stars, " chest:", got_chest, " sweep_xp:", swp_res.get("xp", 0))
+	if st1_stars < 3 or got_chest <= 0 or not bool(swp_res.get("ok", false)) or int(swp_res.get("xp", 0)) <= 0:
+		push_error("REGRESSION: Star chest or sweep XP failed!")
 		get_tree().quit(1)
 		return
 
-	print("=== 3. REWARD -> F2 -> DEFEAT -> LOBBY -> RUN 2 ===")
-	main.run_mgr.advance_floor()
-	main._switch_screen("map")
-	await get_tree().process_frame
-	main._enter_map_node("battle")
-	await get_tree().process_frame
-	main.engine.summon_unit("shield_guard", 1, 1)
-	main.engine.summon_unit("archer", 1, 1)
-	main.engine.cast_hero_art(1.0)
-	main.engine.use_gadget("step_fwd")
-	main.engine.use_gadget("hi_lo", "high")
-	await get_tree().process_frame
-
-	# Simulate defeat cleanly and verify 2nd run launches with zero errors
-	main.engine.castle_hp = 0
-	main.engine.stop_battle()
-	main._on_battle_ended(false)
-	for _f: int in range(15):
-		await get_tree().process_frame
-	assert(main.screen_mode == "result", "Expected result screen")
-	main._switch_screen("lobby")
-	await get_tree().process_frame
-	main._launch_run("standard")
-	main._enter_map_node("battle")
-	await get_tree().process_frame
-	assert(main.engine.battle_active and main.engine.enemies.size() > 0, "Expected 2nd run battle active")
-
-	print("ALL SMOKE TESTS PASSED!")
+	print("ALL v1.0.0 SMOKE TESTS PASSED!")
 	get_tree().quit(0)

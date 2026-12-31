@@ -5,9 +5,45 @@ extends Node
 const SAVE_PATH := "user://starluck_mary_meta_v4.json"
 const SCHEMA_VERSION := "4.4"
 
+const FEATURE_UNLOCKS := [
+	{
+		"id": "equip",
+		"level": 2,
+		"tab": "equip",
+		"icon": "🛡️",
+		"title": "主角裝備系統 & 屬性配點",
+		"desc": "恭喜升至 Lv.2！您已獲得屬性點並正式解鎖主角裝備頁：\n・可穿戴【武器／防具／飾品】大幅強化全軍戰力\n・兩件同名裝備可點「⚡一鍵合成」升階，指定 T2+ 還能「✨超進化」T5 神話神裝\n・每升 1 級送 1 點屬性點，可於頂部或裝備頁自由分配力量／敏捷／體質／幸運！"
+	},
+	{
+		"id": "camp",
+		"level": 3,
+		"tab": "camp",
+		"icon": "🏕️",
+		"title": "騎士團營地（兵種／改裝／魔導具）",
+		"desc": "恭喜升至 Lv.3！正式開放「🏕️ 營地」全面強化軍團：\n・⚔️兵種營地：消耗星運代幣訓練升級士兵或解鎖聖龍騎士\n・🪙機台改裝：永久提升戰鬥產幣速度、主城血量與出戰上限\n・🔮魔導工坊：配置與升級 5 種戰術魔導具（前後1格／比大小／再召／拆彈）！"
+	},
+	{
+		"id": "star_chart",
+		"level": 4,
+		"tab": "talents",
+		"icon": "✨",
+		"title": "主角天賦星盤（三大終極奧義）",
+		"desc": "恭喜升至 Lv.4！開啟神秘的「✨ 主角天賦星盤」：\n・直接點擊星盤上的星座節點即可點亮並延伸專屬流派\n・⚔️ 劍聖星宿【連續劍】｜🐉 龍騎星宿【召喚龍】｜☄️ 星詠星宿【流星雨】\n・星盤與屬性點皆可隨時免費重置，自由切換最強流派！"
+	},
+	{
+		"id": "dungeon",
+		"level": 5,
+		"tab": "dungeon",
+		"icon": "🌀",
+		"title": "特殊挑戰副本（無盡星塔／每日挑戰）",
+		"desc": "恭喜升至 Lv.5！解鎖高難度「🌀 副本大廳」：\n・♾️ 無盡星塔：無樓層上限極限爬層，每 6 層鎮守霸主必掉精良裝備\n・📅 每日星運挑戰：全服每日固定隨機種子競分，通關獲得大量代幣與經驗！"
+	}
+]
+
 signal meta_changed()
 
 var meta: Dictionary = {}
+var pending_unlock_notices: Array[Dictionary] = []
 
 func _ready() -> void:
 	load_meta()
@@ -29,8 +65,11 @@ func default_meta() -> Dictionary:
 		"stage_chests_claimed": {},
 		"sweep_left": 6,
 		"sweep_date": "",
-		"tutorial_lobby_done": false,
-		"tutorial_battle_done": false,
+		"hero_level": 1,
+		"hero_xp": 0,
+		"attr_points": 0,
+		"hero_attrs": { "str": 0, "agi": 0, "vit": 0, "luk": 0 },
+		"unlocked_notices_seen": {},
 		"unit_levels": { "shield_guard": 1, "paladin": 1, "archer": 1, "assassin": 1, "pyro_mage": 1, "cleric": 1, "venom_ranger": 1, "dragon_rider": 1 },
 		"unlocked_units": { "shield_guard": true, "paladin": true, "archer": true, "assassin": true, "pyro_mage": true, "cleric": true, "venom_ranger": true, "dragon_rider": false },
 		"unlocked_gadgets": { "step_fwd": true, "step_back": true, "hi_lo": true, "echo_copy": true, "emp_defuse": true, "time_freeze": false, "wheel_shuffle": false, "hero_lock": false },
@@ -87,6 +126,7 @@ func save_meta() -> void:
 
 func reset_meta() -> void:
 	meta = default_meta()
+	pending_unlock_notices.clear()
 	save_meta()
 
 # --- Hero Talent Tree ---
@@ -354,8 +394,10 @@ func upgrade_machine(mid: String, base_cost: int, step_cost: int, max_lv: int) -
 
 func settle_run(mode: String, floor_reached: int, battles_won: int, won: bool, daily_key: String = "") -> int:
 	var diff: Dictionary = GameData.config.get("difficulties", {}).get(str(meta.get("difficulty", "normal")), { "token_mult": 1.0 })
+	var attr_b := get_hero_attr_bonuses()
+	var reward_mult := 1.0 + float(attr_b.get("reward_pct", 0)) / 100.0
 	var base := floor_reached * 10 + battles_won * 6 + (45 if won else 0)
-	var earned := int(round(float(base) * (1.0 + float(meta["machine"].get("token_boost", 0)) * 0.25) * float(diff.get("token_mult", 1.0))))
+	var earned := int(round(float(base) * (1.0 + float(meta["machine"].get("token_boost", 0)) * 0.25) * float(diff.get("token_mult", 1.0)) * reward_mult))
 	meta["tokens"] = int(meta["tokens"]) + earned
 	meta["runs_played"] = int(meta["runs_played"]) + 1
 	if won:
@@ -368,23 +410,119 @@ func settle_run(mode: String, floor_reached: int, battles_won: int, won: bool, d
 		var score := floor_reached * 100 + battles_won * 50 + (300 if won else 0)
 		if score > int(meta["daily_best"].get(daily_key, 0)):
 			meta["daily_best"][daily_key] = score
-	save_meta()
+	var bonus_xp := 25 + battles_won * 15 + (40 if won else 0)
+	add_hero_xp(bonus_xp)
 	return earned
 
-# --- v0.9.0 Combat Power, 3-Star Stage Rewards, Sweep, Auto-Merge & Red-Dot Helpers ---
+# --- v1.0.0 Hero Level, EXP, Attribute Points & Level-Gated Feature Unlocks ---
 func get_hero_level() -> int:
-	var lv := 1
-	var ht: Dictionary = meta.get("hero_talents", {})
-	for k in ht.keys():
-		lv += int(ht[k])
-	var mach: Dictionary = meta.get("machine", {})
-	for k in mach.keys():
-		lv += int(mach[k])
-	lv += int(meta.get("best_floor", 0)) * 2
-	return lv
+	return maxi(1, int(meta.get("hero_level", 1)))
+
+func get_hero_xp() -> int:
+	return maxi(0, int(meta.get("hero_xp", 0)))
+
+func get_xp_for_next_level(lv: int = -1) -> int:
+	var use_lv := lv if lv > 0 else get_hero_level()
+	return 40 + (use_lv - 1) * 30
+
+func get_attr_points() -> int:
+	return maxi(0, int(meta.get("attr_points", 0)))
+
+func get_hero_attr(attr_key: String) -> int:
+	var attrs: Dictionary = meta.get("hero_attrs", {})
+	return maxi(0, int(attrs.get(attr_key, 0)))
+
+func get_hero_attr_bonuses() -> Dictionary:
+	var s := get_hero_attr("str")
+	var a := get_hero_attr("agi")
+	var v := get_hero_attr("vit")
+	var l := get_hero_attr("luk")
+	return {
+		"ally_atk": s * 1,
+		"hero_dmg_pct": s * 12,
+		"ally_spd_pct": a * 6,
+		"ult_charge_pct": a * 6,
+		"castle_hp": v * 15,
+		"ally_hp_pct": v * 6,
+		"coin_per_sec": float(l) * 0.08,
+		"reward_pct": l * 8
+	}
+
+func allocate_hero_attr(attr_key: String) -> bool:
+	if not (attr_key in ["str", "agi", "vit", "luk"]):
+		return false
+	var pts := get_attr_points()
+	if pts <= 0:
+		return false
+	var attrs: Dictionary = meta.get("hero_attrs", { "str": 0, "agi": 0, "vit": 0, "luk": 0 })
+	attrs[attr_key] = int(attrs.get(attr_key, 0)) + 1
+	meta["hero_attrs"] = attrs
+	meta["attr_points"] = pts - 1
+	AudioManager.play_sfx("summon")
+	save_meta()
+	return true
+
+func respec_hero_attrs() -> int:
+	var attrs: Dictionary = meta.get("hero_attrs", {})
+	var refund := 0
+	for k in ["str", "agi", "vit", "luk"]:
+		refund += int(attrs.get(k, 0))
+		attrs[k] = 0
+	if refund <= 0:
+		return 0
+	meta["hero_attrs"] = attrs
+	meta["attr_points"] = get_attr_points() + refund
+	AudioManager.play_sfx("coin")
+	save_meta()
+	return refund
+
+func get_feature_unlock_level(feat_id: String) -> int:
+	for u in FEATURE_UNLOCKS:
+		if str(u["id"]) == feat_id or str(u["tab"]) == feat_id:
+			return int(u["level"])
+	return 1
+
+func is_feature_unlocked(feat_id: String) -> bool:
+	return get_hero_level() >= get_feature_unlock_level(feat_id)
+
+func add_hero_xp(raw_amount: int) -> Dictionary:
+	var attr_b := get_hero_attr_bonuses()
+	var final_xp := maxi(1, int(round(float(raw_amount) * (1.0 + float(attr_b.get("reward_pct", 0)) / 100.0))))
+	var lv := get_hero_level()
+	var xp := get_hero_xp() + final_xp
+	var gained_lvs := 0
+	while xp >= get_xp_for_next_level(lv):
+		xp -= get_xp_for_next_level(lv)
+		lv += 1
+		gained_lvs += 1
+	meta["hero_level"] = lv
+	meta["hero_xp"] = xp
+	if gained_lvs > 0:
+		meta["attr_points"] = get_attr_points() + gained_lvs
+		AudioManager.play_sfx("hero_ult")
+		var seen: Dictionary = meta.get("unlocked_notices_seen", {})
+		for u in FEATURE_UNLOCKS:
+			var fid := str(u["id"])
+			if lv >= int(u["level"]) and not bool(seen.get(fid, false)):
+				seen[fid] = true
+				var notice: Dictionary = u.duplicate(true)
+				notice["new_level"] = lv
+				notice["gained_points"] = gained_lvs
+				pending_unlock_notices.append(notice)
+		meta["unlocked_notices_seen"] = seen
+	save_meta()
+	return { "xp": final_xp, "levels_gained": gained_lvs, "level": lv }
+
+func pop_pending_unlock_notice() -> Dictionary:
+	if pending_unlock_notices.is_empty():
+		return {}
+	return pending_unlock_notices.pop_front()
 
 func compute_combat_power() -> int:
-	var p := 1200
+	var p := 1200 + (get_hero_level() - 1) * 260
+	var attrs: Dictionary = meta.get("hero_attrs", {})
+	for k in ["str", "agi", "vit", "luk"]:
+		p += int(attrs.get(k, 0)) * 280
 	var eq_b := get_master_equip_bonuses()
 	p += int(eq_b.get("ally_atk", 0)) * 280
 	p += int(eq_b.get("castle_hp", 0)) * 45
@@ -471,16 +609,17 @@ func sweep_stage(stage_num: int) -> Dictionary:
 		return { "ok": false, "msg": "需以 80% 以上血量達成 3★ 才能掃蕩！" }
 	meta["sweep_left"] = left - 1
 	var diff: Dictionary = GameData.config.get("difficulties", {}).get(str(meta.get("difficulty", "normal")), { "token_mult": 1.0 })
-	var tokens := int(round(float(18 + stage_num * 6) * float(diff.get("token_mult", 1.0))))
+	var attr_b := get_hero_attr_bonuses()
+	var reward_mult := 1.0 + float(attr_b.get("reward_pct", 0)) / 100.0
+	var tokens := int(round(float(18 + stage_num * 6) * float(diff.get("token_mult", 1.0)) * reward_mult))
 	meta["tokens"] = int(meta["tokens"]) + tokens
+	var xp_res := add_hero_xp(35 + stage_num * 12)
 	var dropped := {}
 	if randf() < 0.38:
 		var tier := 2 if stage_num >= 4 and randf() < 0.4 else 1
 		dropped = grant_random_equip(tier)
-	else:
-		save_meta()
 	AudioManager.play_sfx("jackpot")
-	return { "ok": true, "tokens": tokens, "equip": dropped }
+	return { "ok": true, "tokens": tokens, "xp": int(xp_res["xp"]), "equip": dropped }
 
 func auto_merge_all_equipment() -> int:
 	var merged := 0

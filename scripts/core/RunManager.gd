@@ -54,8 +54,9 @@ func start_new_run(p_mode: String = "standard", p_start_stage: int = 1) -> void:
 	dropped_equip = {}
 
 	var eq_b := SaveManager.get_master_equip_bonuses()
+	var attr_b := SaveManager.get_hero_attr_bonuses()
 	var mach: Dictionary = SaveManager.meta.get("machine", {})
-	castle_max_hp = int(GameData.config.get("base_castle_hp", 65)) + int(mach.get("castle_hp", 0)) * 12 + int(eq_b.get("castle_hp", 0))
+	castle_max_hp = int(GameData.config.get("base_castle_hp", 65)) + int(mach.get("castle_hp", 0)) * 12 + int(eq_b.get("castle_hp", 0)) + int(attr_b.get("castle_hp", 0))
 	castle_hp = castle_max_hp
 	gold = 26 + int(mach.get("coin_gen", 0)) * 2
 	generate_floor_nodes()
@@ -89,6 +90,8 @@ func sync_after_battle(engine: ATBBattleEngine, victory: bool) -> void:
 		var hp_ratio: float = float(castle_hp) / float(maxi(1, castle_max_hp))
 		if mode == "standard":
 			SaveManager.record_stage_clear(floor_num, hp_ratio)
+		var xp_base := 45 + floor_num * 15 + (25 if current_node_type in ["elite", "boss"] else 0)
+		SaveManager.add_hero_xp(xp_base)
 		dropped_equip = {}
 		var drop_chance := 1.0 if current_node_type in ["elite", "boss"] else 0.35
 		if rng.next_float() <= drop_chance:

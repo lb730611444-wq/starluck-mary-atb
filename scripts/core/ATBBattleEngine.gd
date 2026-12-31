@@ -70,6 +70,15 @@ func start_battle(
 	wheel.clear_all_hazards()
 
 	equip_bonuses = SaveManager.get_master_equip_bonuses()
+	var attr_b := SaveManager.get_hero_attr_bonuses()
+	equip_bonuses["ally_atk"] = int(equip_bonuses.get("ally_atk", 0)) + int(attr_b.get("ally_atk", 0))
+	equip_bonuses["ally_spd_pct"] = int(equip_bonuses.get("ally_spd_pct", 0)) + int(attr_b.get("ally_spd_pct", 0))
+	equip_bonuses["ult_charge_pct"] = int(equip_bonuses.get("ult_charge_pct", 0)) + int(attr_b.get("ult_charge_pct", 0))
+	equip_bonuses["castle_hp"] = int(equip_bonuses.get("castle_hp", 0)) + int(attr_b.get("castle_hp", 0))
+	equip_bonuses["coin_per_sec"] = float(equip_bonuses.get("coin_per_sec", 0.0)) + float(attr_b.get("coin_per_sec", 0.0))
+	equip_bonuses["hero_dmg_pct"] = int(attr_b.get("hero_dmg_pct", 0))
+	equip_bonuses["ally_hp_pct"] = int(attr_b.get("ally_hp_pct", 0))
+
 	var mach: Dictionary = SaveManager.meta.get("machine", {})
 	var base_mhp := int(GameData.config.get("base_castle_hp", 65)) + int(mach.get("castle_hp", 0)) * 12 + int(equip_bonuses.get("castle_hp", 0))
 	castle_max_hp = p_castle_max_hp if p_castle_max_hp > 0 else base_mhp
@@ -240,7 +249,8 @@ func _execute_hero_normal_attack() -> void:
 		return
 	var ht: Dictionary = SaveManager.meta.get("hero_talents", {})
 	var root_lv: int = maxi(1, int(ht.get("root", 1)))
-	var base_dmg: int = 7 + root_lv * 2 + int(equip_bonuses.get("ally_atk", 0))
+	var str_mult: float = 1.0 + float(equip_bonuses.get("hero_dmg_pct", 0)) / 100.0
+	var base_dmg: int = int(round(float(7 + root_lv * 2 + int(equip_bonuses.get("ally_atk", 0))) * str_mult))
 	var ti := get_alive_target_idx(false)
 
 	match hero_branch:
@@ -507,7 +517,8 @@ func summon_unit(unit_id: String, eff_lv: int = 1, star: int = 1, bet_boost: boo
 	var sm := 1.85 if star == 2 else 1.0
 	var lvb := 1.0 + float(eff_lv - 1) * 0.25 + float(meta_lv - 1) * 0.14
 	var bm := 1.25 if bet_boost else 1.0
-	var mhp := int(round(float(def.get("base_hp", 20)) * lvb * sm * bm))
+	var hp_bonus_m := 1.0 + float(equip_bonuses.get("ally_hp_pct", 0)) / 100.0
+	var mhp := int(round(float(def.get("base_hp", 20)) * lvb * sm * bm * hp_bonus_m))
 	var atk := int(round(float(def.get("base_atk", 5)) * lvb * sm * bm)) + int(equip_bonuses.get("ally_atk", 0))
 	var heal := int(round(float(def.get("base_heal", 0)) * lvb * sm * bm))
 	var has_ult := bool(def.get("always_ult", false)) or star >= 2 or eff_lv >= 2 or meta_lv >= 3
@@ -547,7 +558,8 @@ func cast_hero_art(power_mult: float = 1.0) -> void:
 	fever = mini(100, fever + 16)
 	var ht: Dictionary = SaveManager.meta.get("hero_talents", {})
 	var root_lv: int = maxi(1, int(ht.get("root", 1)))
-	var mult := (1.0 + float(root_lv - 1) * 0.22) * power_mult
+	var str_mult := 1.0 + float(equip_bonuses.get("hero_dmg_pct", 0)) / 100.0
+	var mult := (1.0 + float(root_lv - 1) * 0.22) * power_mult * str_mult
 	AudioManager.play_sfx("hero_ult")
 	match hero_branch:
 		"sword":
