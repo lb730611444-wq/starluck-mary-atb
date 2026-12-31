@@ -24,6 +24,11 @@ func default_meta() -> Dictionary:
 		"best_floor": 0,
 		"best_endless_floor": 0,
 		"daily_best": {},
+		"selected_stage": 1,
+		"stage_stars": {},
+		"stage_chests_claimed": {},
+		"sweep_left": 6,
+		"sweep_date": "",
 		"unit_levels": { "shield_guard": 1, "paladin": 1, "archer": 1, "assassin": 1, "pyro_mage": 1, "cleric": 1, "venom_ranger": 1, "dragon_rider": 1 },
 		"unlocked_units": { "shield_guard": true, "paladin": true, "archer": true, "assassin": true, "pyro_mage": true, "cleric": true, "venom_ranger": true, "dragon_rider": false },
 		"unlocked_gadgets": { "step_fwd": true, "step_back": true, "hi_lo": true, "echo_copy": true, "emp_defuse": true, "time_freeze": false, "wheel_shuffle": false, "hero_lock": false },
@@ -43,12 +48,17 @@ func default_meta() -> Dictionary:
 
 func load_meta() -> void:
 	meta = default_meta()
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	var parsed = JSON.parse_string(f.get_as_text())
-	if typeof(parsed) == TYPE_DICTIONARY:
-		meta.merge(parsed, true)
+	if FileAccess.file_exists(SAVE_PATH):
+		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+		var parsed = JSON.parse_string(f.get_as_text())
+		if typeof(parsed) == TYPE_DICTIONARY:
+			meta.merge(parsed, true)
+	# Ensure daily sweep refresh
+	var dt := Time.get_date_dict_from_system()
+	var today := "%04d-%02d-%02d" % [dt["year"], dt["month"], dt["day"]]
+	if str(meta.get("sweep_date", "")) != today:
+		meta["sweep_date"] = today
+		meta["sweep_left"] = 6
 	# Auto-heal bloated equip_bag from earlier victory-loop bug
 	var bag: Array = meta.get("equip_bag", [])
 	if bag.size() > 30:
@@ -358,3 +368,195 @@ func settle_run(mode: String, floor_reached: int, battles_won: int, won: bool, d
 			meta["daily_best"][daily_key] = score
 	save_meta()
 	return earned
+
+# --- v0.9.0 Combat Power, 3-Star Stage Rewards, Sweep, Auto-Merge & Red-Dot Helpers ---
+func get_hero_level() -> int:
+	var lv := 1
+	var ht: Dictionary = meta.get("hero_talents", {})
+	for k in ht.keys():
+		lv += int(ht[k])
+	var mach: Dictionary = meta.get("machine", {})
+	for k in mach.keys():
+		lv += int(mach[k])
+	lv += int(meta.get("best_floor", 0)) * 2
+	return lv
+
+func compute_combat_power() -> int:
+	var p := 1200
+	var eq_b := get_master_equip_bonuses()
+	p += int(eq_b.get("ally_atk", 0)) * 280
+	p += int(eq_b.get("castle_hp", 0)) * 45
+	p += int(eq_b.get("ally_spd_pct", 0)) * 65
+	p += int(eq_b.get("ult_charge_pct", 0)) * 55
+	p += int(eq_b.get("thorns_poison", 0)) * 240
+	p += int(round(float(eq_b.get("coin_per_sec", 0.0)) * 1800.0))
+	p += (eq_b.get("evo_skills", []) as Array).size() * 2500
+
+	var ht: Dictionary = meta.get("hero_talents", {})
+	for nid in ht.keys():
+		p += int(ht[nid]) * 380
+	var ul: Dictionary = meta.get("unit_levels", {})
+	var uu: Dictionary = meta.get("unlocked_units", {})
+	for uid in ul.keys():
+		if bool(uu.get(uid, false)):
+			p += int(ul[uid]) * 260
+	var gl: Dictionary = meta.get("gadget_levels", {})
+	var ug: Dictionary = meta.get("unlocked_gadgets", {})
+	for gid in gl.keys():
+		if bool(ug.get(gid, false)):
+			p += int(gl[gid]) * 190
+	var mach: Dictionary = meta.get("machine", {})
+	for mid in mach.keys():
+		p += int(mach[mid]) * 320
+	return p
+
+func format_power(p: int) -> String:
+	if p >= 10000:
+		return "%.1fK" % (float(p) / 1000.0)
+	return str(p)
+
+func get_max_unlocked_stage() -> int:
+	return clampi(int(meta.get("best_floor", 0)) + 1, 1, 6)
+
+func get_stage_stars(stage_num: int) -> int:
+	var ss: Dictionary = meta.get("stage_stars", {})
+	return int(ss.get(str(stage_num), 0))
+
+func record_stage_clear(stage_num: int, hp_ratio: float) -> int:
+	var stars := 1
+	if hp_ratio >= 0.80:
+		stars = 3
+	elif hp_ratio >= 0.40:
+		stars = 2
+	var ss: Dictionary = meta.get("stage_stars", {})
+	var key := str(stage_num)
+	if stars > int(ss.get(key, 0)):
+		ss[key] = stars
+		meta["stage_stars"] = ss
+	if stage_num > int(meta.get("best_floor", 0)):
+		meta["best_floor"] = stage_num
+	save_meta()
+	return stars
+
+func is_stage_chest_claimed(stage_num: int, star_req: int) -> bool:
+	var sc: Dictionary = meta.get("stage_chests_claimed", {})
+	var key := "%d_%d" % [stage_num, star_req]
+	return bool(sc.get(key, false))
+
+func get_stage_chest_reward(stage_num: int, star_req: int) -> int:
+	var base := 15 if star_req == 1 else (25 if star_req == 2 else 40)
+	return base + (stage_num - 1) * 5
+
+func claim_stage_chest(stage_num: int, star_req: int) -> int:
+	if get_stage_stars(stage_num) < star_req:
+		return 0
+	if is_stage_chest_claimed(stage_num, star_req):
+		return 0
+	var sc: Dictionary = meta.get("stage_chests_claimed", {})
+	sc["%d_%d" % [stage_num, star_req]] = true
+	meta["stage_chests_claimed"] = sc
+	var reward := get_stage_chest_reward(stage_num, star_req)
+	meta["tokens"] = int(meta["tokens"]) + reward
+	AudioManager.play_sfx("jackpot")
+	save_meta()
+	return reward
+
+func sweep_stage(stage_num: int) -> Dictionary:
+	var left := int(meta.get("sweep_left", 0))
+	if left <= 0:
+		return { "ok": false, "msg": "今日掃蕩次數已用盡！" }
+	if get_stage_stars(stage_num) < 3:
+		return { "ok": false, "msg": "需以 80% 以上血量達成 3★ 才能掃蕩！" }
+	meta["sweep_left"] = left - 1
+	var diff: Dictionary = GameData.config.get("difficulties", {}).get(str(meta.get("difficulty", "normal")), { "token_mult": 1.0 })
+	var tokens := int(round(float(18 + stage_num * 6) * float(diff.get("token_mult", 1.0))))
+	meta["tokens"] = int(meta["tokens"]) + tokens
+	var dropped := {}
+	if randf() < 0.38:
+		var tier := 2 if stage_num >= 4 and randf() < 0.4 else 1
+		dropped = grant_random_equip(tier)
+	else:
+		save_meta()
+	AudioManager.play_sfx("jackpot")
+	return { "ok": true, "tokens": tokens, "equip": dropped }
+
+func auto_merge_all_equipment() -> int:
+	var merged := 0
+	var did_work := true
+	while did_work:
+		did_work = false
+		var counts := {}
+		for it in meta["equip_bag"]:
+			var t := int(it.get("tier", 1))
+			if t >= 4:
+				continue
+			var key := "%s|%d" % [str(it["def_id"]), t]
+			counts[key] = int(counts.get(key, 0)) + 1
+		for key in counts.keys():
+			if int(counts[key]) >= 2:
+				var parts: PackedStringArray = str(key).split("|")
+				if merge_same_equipment(parts[0], int(parts[1])):
+					merged += 1
+					did_work = true
+					break
+	return merged
+
+func can_evolve_recipe(rec: Dictionary) -> bool:
+	var need: Array = rec.get("need", [])
+	if need.size() < 2:
+		return false
+	var min_t: int = int(rec.get("min_tier", 2))
+	var a_uid := -1
+	var found_b := false
+	for it in meta.get("equip_bag", []):
+		if a_uid < 0 and str(it["def_id"]) == str(need[0]) and int(it["tier"]) >= min_t:
+			a_uid = int(it["uid"])
+		elif not found_b and str(it["def_id"]) == str(need[1]) and int(it["tier"]) >= min_t and int(it["uid"]) != a_uid:
+			found_b = true
+	return a_uid >= 0 and found_b
+
+func has_mergeable_or_evolvable_equip() -> bool:
+	var counts := {}
+	for it in meta.get("equip_bag", []):
+		var t := int(it.get("tier", 1))
+		if t < 4:
+			var key := "%s|%d" % [str(it["def_id"]), t]
+			counts[key] = int(counts.get(key, 0)) + 1
+			if int(counts[key]) >= 2:
+				return true
+	for rec in GameData.equip_evolutions:
+		if can_evolve_recipe(rec):
+			return true
+	return false
+
+func has_unclaimed_chest() -> bool:
+	for st: int in range(1, 7):
+		var stars := get_stage_stars(st)
+		for req: int in [1, 2, 3]:
+			if stars >= req and not is_stage_chest_claimed(st, req):
+				return true
+	return false
+
+func has_affordable_talent() -> bool:
+	var tok := int(meta.get("tokens", 0))
+	for nid in GameData.hero_talents.keys():
+		var n: Dictionary = GameData.hero_talents[nid]
+		var cur_lv: int = int(meta["hero_talents"].get(nid, 0))
+		if cur_lv < int(n.get("max_lv", 1)) and is_talent_prereq_met(nid) and tok >= get_talent_cost(nid):
+			return true
+	return false
+
+func has_affordable_camp() -> bool:
+	var tok := int(meta.get("tokens", 0))
+	for uid in GameData.units.keys():
+		var u: Dictionary = GameData.units[uid]
+		if bool(u.get("summon_only", false)):
+			continue
+		if not bool(meta["unlocked_units"].get(uid, false)):
+			if tok >= int(u.get("unlock_cost", 40)):
+				return true
+		else:
+			var lv := int(meta["unit_levels"].get(uid, 1))
+			if lv < 5 and tok >= 12 + (lv - 1) * 14:
+				return true
+	return false

@@ -7,6 +7,8 @@ const FONT_PATH := "res://assets/fonts/NotoSansTC-Bold.otf"
 const ART_MAP := {
 	"bg_lobby": "res://assets/art/bg_lobby.jpg",
 	"bg_battlefield": "res://assets/art/bg_battlefield.jpg",
+	"bg_campfire_home": "res://assets/art/bg_campfire_home.jpg",
+	"bg_equip_pedestal": "res://assets/art/bg_equip_pedestal.jpg",
 	"hero_lord": "res://assets/art/hero_lord.jpg",
 	"shield_guard": "res://assets/art/shield_guard.jpg",
 	"paladin": "res://assets/art/paladin.jpg",
@@ -52,10 +54,30 @@ const SPRITE_MAP := {
 	"boss_bomb": "res://assets/sprites/boss_bomb.png"
 }
 
+const ICON_MAP := {
+	"iron_sword": "res://assets/icons/iron_sword.png",
+	"wind_wand": "res://assets/icons/wind_wand.png",
+	"iron_plate": "res://assets/icons/iron_plate.png",
+	"thorn_cloak": "res://assets/icons/thorn_cloak.png",
+	"flame_emblem": "res://assets/icons/flame_emblem.png",
+	"pocket_watch": "res://assets/icons/pocket_watch.png",
+	"gold_abacus": "res://assets/icons/gold_abacus.png",
+	"venom_ring": "res://assets/icons/venom_ring.png",
+	"evo_skyfire_blade": "res://assets/icons/evo_skyfire_blade.png",
+	"evo_eternal_aegis": "res://assets/icons/evo_eternal_aegis.png",
+	"evo_greed_scepter": "res://assets/icons/evo_greed_scepter.png",
+	"evo_plague_mantle": "res://assets/icons/evo_plague_mantle.png",
+	"campfire": "res://assets/icons/campfire.png",
+	"chest_closed": "res://assets/icons/chest_closed.png",
+	"chest_open": "res://assets/icons/chest_open.png",
+	"wings_emblem": "res://assets/icons/wings_emblem.png"
+}
+
 static var _cached_theme: Theme = null
 static var _cached_font: Font = null
 static var _tex_cache: Dictionary = {}
 static var _sprite_cache: Dictionary = {}
+static var _icon_cache: Dictionary = {}
 
 static func get_art(key: String) -> Texture2D:
 	if _tex_cache.has(key):
@@ -76,6 +98,34 @@ static func get_sprite(key: String) -> Texture2D:
 		_sprite_cache[key] = tex
 		return tex
 	return get_art(key)
+
+static func get_icon(key: String) -> Texture2D:
+	if _icon_cache.has(key):
+		return _icon_cache[key]
+	var path: String = str(ICON_MAP.get(key, ""))
+	if not path.is_empty() and ResourceLoader.exists(path):
+		var tex := load(path) as Texture2D
+		_icon_cache[key] = tex
+		return tex
+	return null
+
+static func get_tier_color(tier: int) -> Color:
+	match tier:
+		1: return Color("#94a3b8") # T1 灰
+		2: return Color("#4ade80") # T2 綠
+		3: return Color("#38bdf8") # T3 藍
+		4: return Color("#c084fc") # T4 紫
+		5: return Color("#fbbf24") # T5 金紅
+		_: return Color("#94a3b8")
+
+static func get_tier_bg(tier: int) -> Color:
+	match tier:
+		1: return Color("#334155e8")
+		2: return Color("#166534e8")
+		3: return Color("#1e40afe8")
+		4: return Color("#581c87e8")
+		5: return Color("#9a3412f0")
+		_: return Color("#1e293be8")
 
 static func get_font() -> Font:
 	if _cached_font != null:
@@ -191,6 +241,35 @@ static func style_button(btn: Button, kind: String) -> void:
 		"tab_idle":
 			btn.add_theme_stylebox_override("normal", make_box(Color("#0f1c3be0"), Color("#735a2b"), 10, 1, 6))
 			btn.add_theme_color_override("font_color", Color("#d6ceb8"))
+		"yellow_cta":
+			btn.add_theme_stylebox_override("normal", make_box(Color("#f4c430"), Color("#523209"), 12, 3, 8))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#ffd859"), Color("#3b2305"), 12, 3, 8))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#d9a31a"), Color("#291703"), 12, 3, 8))
+			btn.add_theme_color_override("font_color", Color("#261504"))
+			btn.add_theme_color_override("font_hover_color", Color("#1a0e02"))
+			btn.add_theme_color_override("font_pressed_color", Color("#1a0e02"))
+		"blue_sweep":
+			btn.add_theme_stylebox_override("normal", make_box(Color("#3b82f6"), Color("#1e3a8a"), 12, 3, 8))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#60a5fa"), Color("#1d4ed8"), 12, 3, 8))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#2563eb"), Color("#172554"), 12, 3, 8))
+			btn.add_theme_color_override("font_color", Color("#ffffff"))
+		"wood_merge":
+			btn.add_theme_stylebox_override("normal", make_box(Color("#c49a6c"), Color("#4a2e14"), 10, 3, 6))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#d9b382"), Color("#3a220e"), 10, 3, 6))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#a87e51"), Color("#291708"), 10, 3, 6))
+			btn.add_theme_color_override("font_color", Color("#241508"))
+		"nav_active":
+			btn.add_theme_stylebox_override("normal", make_box(Color("#e8dec8"), Color("#1e293b"), 8, 3, 4))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#f3ead8"), Color("#0f172a"), 8, 3, 4))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#d8ccb2"), Color("#0f172a"), 8, 3, 4))
+			btn.add_theme_color_override("font_color", Color("#1e293b"))
+			btn.add_theme_color_override("font_hover_color", Color("#0f172a"))
+			btn.add_theme_color_override("font_pressed_color", Color("#0f172a"))
+		"nav_idle":
+			btn.add_theme_stylebox_override("normal", make_box(Color("#1e293be8"), Color("#334155"), 6, 1, 4))
+			btn.add_theme_stylebox_override("hover", make_box(Color("#293852f0"), Color("#64748b"), 6, 1, 4))
+			btn.add_theme_stylebox_override("pressed", make_box(Color("#162030f5"), Color("#475569"), 6, 1, 4))
+			btn.add_theme_color_override("font_color", Color("#e2e8f0"))
 
 static func style_bar(bar: ProgressBar, fill_col: Color, border_col: Color) -> void:
 	bar.add_theme_stylebox_override("background", make_box(Color("#070b18e6"), Color("#5c4720"), 5, 1, 0))

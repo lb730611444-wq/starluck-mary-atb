@@ -5,6 +5,7 @@ var battle_end_count: int = 0
 func _ready() -> void:
 	custom_minimum_size = Vector2(720, 1560)
 	size = Vector2(720, 1560)
+	SaveManager.reset_meta()
 	var main = load("res://scenes/Main.tscn").instantiate()
 	main.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	main.size = Vector2(720, 1560)
@@ -14,10 +15,32 @@ func _ready() -> void:
 
 	main.engine.battle_ended.connect(func(_v): battle_end_count += 1)
 
-	print("=== 1. LOBBY ===")
+	print("=== 1. 5-TAB LOBBY & NEW UI COVERAGE ===")
 	print("lobby_header:", main.lobby_header_lbl.text)
+	for tab in ["stage", "equip", "camp", "talents", "dungeon", "stage"]:
+		main.lobby_tab = tab
+		main._refresh_lobby()
+		await get_tree().process_frame
+		if tab == "camp":
+			for sub in ["units", "machine", "gadgets"]:
+				main.camp_subtab = sub
+				main._refresh_lobby()
+				await get_tree().process_frame
+		elif tab == "equip":
+			main.show_evo_drawer = true
+			main._refresh_lobby()
+			await get_tree().process_frame
+			var merged: int = SaveManager.auto_merge_all_equipment()
+			print("auto_merge_all_equipment merged:", merged)
+			if merged < 1:
+				push_error("REGRESSION: Starter duplicate iron_sword did not auto-merge!")
+				get_tree().quit(1)
+				return
+			main.show_evo_drawer = false
+			main._refresh_lobby()
+			await get_tree().process_frame
 
-	print("=== 2. MAP & BATTLE 1 ===")
+	print("=== 2. MAP & BATTLE 1 + 3-STAR CHEST + SWEEP ===")
 	main._launch_run("standard")
 	await get_tree().process_frame
 	main._enter_map_node("battle")
@@ -56,6 +79,21 @@ func _ready() -> void:
 		return
 	if SaveManager.meta["equip_bag"].size() != bag_after_win:
 		push_error("REGRESSION: equip_bag grew after victory!")
+		get_tree().quit(1)
+		return
+
+	# Verify Stage 1 earned 3 stars, star chest claim works, and quick sweep works!
+	var st1_stars: int = SaveManager.get_stage_stars(1)
+	print("Stage 1 earned stars:", st1_stars)
+	if st1_stars < 3:
+		push_error("REGRESSION: Expected 3 stars on full HP clear, got %d!" % st1_stars)
+		get_tree().quit(1)
+		return
+	var got_chest: int = SaveManager.claim_stage_chest(1, 1)
+	var swp_res: Dictionary = SaveManager.sweep_stage(1)
+	print("Chest 1 reward:", got_chest, " Sweep ok:", swp_res.get("ok", false))
+	if got_chest <= 0 or not bool(swp_res.get("ok", false)):
+		push_error("REGRESSION: Star chest claim or quick sweep failed!")
 		get_tree().quit(1)
 		return
 

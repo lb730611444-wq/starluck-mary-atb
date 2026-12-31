@@ -28,7 +28,7 @@ var shop_stock: Array[Dictionary] = []
 var shop_reroll_cost: int = 8
 var last_earned_tokens: int = 0
 
-func start_new_run(p_mode: String = "standard") -> void:
+func start_new_run(p_mode: String = "standard", p_start_stage: int = 1) -> void:
 	mode = p_mode
 	difficulty_id = str(SaveManager.meta.get("difficulty", "normal"))
 	if mode == "daily":
@@ -47,7 +47,7 @@ func start_new_run(p_mode: String = "standard") -> void:
 
 	rng = SeededRNG.new(seed_str)
 	wheel = WheelEngine.new(seed_str)
-	floor_num = 1
+	floor_num = clampi(p_start_stage, 1, max_floors) if mode == "standard" else 1
 	battles_won = 0
 	gadgets_bonus.clear()
 	pending_place_def_id = ""
@@ -86,6 +86,9 @@ func sync_after_battle(engine: ATBBattleEngine, victory: bool) -> void:
 	gold = engine.gold
 	if victory:
 		battles_won += 1
+		var hp_ratio: float = float(castle_hp) / float(maxi(1, castle_max_hp))
+		if mode == "standard":
+			SaveManager.record_stage_clear(floor_num, hp_ratio)
 		dropped_equip = {}
 		var drop_chance := 1.0 if current_node_type in ["elite", "boss"] else 0.35
 		if rng.next_float() <= drop_chance:

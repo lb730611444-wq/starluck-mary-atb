@@ -1,7 +1,7 @@
 extends Control
-## Langrisser V-Inspired Mobile-First 9:16 Complete Roguelite Controller
-## Clean 3-Zone Battle Layout: Top 2D Painted Battlefield Stage + Middle 16-Slot Illustrated Wheel + Bottom Thumb Controls
-## Visual Card-Based Lobby, Expedition Map, Reward Draft, Shop, Camp & Settlement.
+## Starluck Mary ATB v0.9.0 — Mobile-First 9:16 Roguelite Controller
+## Features: 5-Tab Mobile RPG Lobby (Camp / Equip Paper-Doll + Grid / Campfire Stage Home / Talents / Dungeons),
+## 3-Star Stage Chests & Quick Sweep, 2D Animated Battlefield, 16-Slot Mary Wheel & 8 Magic Gadgets.
 
 @onready var engine: ATBBattleEngine = $ATBBattleEngine
 @onready var vfx_layer: VFXLayer = $VFXLayer
@@ -11,7 +11,11 @@ extends Control
 
 var run_mgr: RunManager = RunManager.new()
 var screen_mode: String = "lobby" # "lobby" | "map" | "battle" | "reward" | "shop" | "camp" | "result"
-var lobby_tab: String = "talents" # "talents" | "equip" | "gadgets" | "units" | "machine"
+var lobby_tab: String = "stage" # "camp" | "equip" | "stage" | "talents" | "dungeon"
+var camp_subtab: String = "units" # "units" | "machine" | "gadgets"
+var equip_filter: String = "all" # "all" | "weapon" | "armor" | "accessory"
+var selected_equip_uid: int = -1
+var show_evo_drawer: bool = false
 var run_won_flag: bool = false
 var status_toast: String = ""
 
@@ -21,10 +25,13 @@ var bg_tex_rect: TextureRect
 var bg_tint: ColorRect
 var lobby_view: VBoxContainer
 var lobby_header_lbl: Label
-var lobby_branch_lbl: Label
-var lobby_content: VBoxContainer
-var lobby_tab_btns: Dictionary = {}
-var lobby_diff_btns: Dictionary = {}
+var lobby_lv_lbl: Label
+var lobby_power_lbl: Label
+var lobby_token_lbl: Label
+var lobby_sweep_lbl: Label
+var lobby_body: VBoxContainer
+var lobby_nav_btns: Dictionary = {}
+var lobby_nav_badges: Dictionary = {}
 var map_view: VBoxContainer
 var battle_view: VBoxContainer
 var overlay_view: VBoxContainer
@@ -38,7 +45,7 @@ var master_atb_bar: ProgressBar
 var banner_label: Label
 var altar_branch_lbl: Label
 var battle_stage: BattleStage2D
-var wheel_cells: Array[Dictionary] = [] # { "panel": PanelContainer, "tex": TextureRect, "name": Label, "tag": Label, "freeze": ColorRect }
+var wheel_cells: Array[Dictionary] = []
 var gadget_row: HBoxContainer
 var gadget_buttons: Dictionary = {}
 var hilo_bar: HBoxContainer
@@ -59,6 +66,15 @@ const GADGET_SHORT := {
 	"step_back": "⏪後1格", "step_fwd": "⏩前1格", "hi_lo": "🎲比大小",
 	"echo_copy": "⚡再召", "emp_defuse": "🧲拆彈", "time_freeze": "❄️凍結",
 	"wheel_shuffle": "🌀重洗", "hero_lock": "🎯直達"
+}
+
+const STAGE_NAMES := {
+	1: "微光林地前哨",
+	2: "哥布林商道",
+	3: "荊棘石像隘口",
+	4: "霜骨法師高塔",
+	5: "暗影要塞外城",
+	6: "堅城霸主王座"
 }
 
 func _ready() -> void:
@@ -90,21 +106,21 @@ func _build_root_views() -> void:
 	screen_stack.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center_machine.add_child(screen_stack)
 
-	# Full-bleed Royal Castle Hall backdrop
 	bg_tex_rect = TextureRect.new()
 	bg_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg_tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	bg_tex_rect.texture = ArcadeTheme.get_art("bg_lobby")
+	bg_tex_rect.texture = ArcadeTheme.get_art("bg_campfire_home")
 	screen_stack.add_child(bg_tex_rect)
 
 	bg_tint = ColorRect.new()
 	bg_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg_tint.color = Color(0.03, 0.05, 0.12, 0.62)
+	bg_tint.color = Color(0.03, 0.05, 0.12, 0.24)
 	bg_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen_stack.add_child(bg_tint)
 
-	lobby_view = _make_padded_vbox(10)
+	lobby_view = _make_padded_vbox(0)
+	lobby_view.add_theme_constant_override("separation", 0)
 	map_view = _make_padded_vbox(14)
 	battle_view = _make_padded_vbox(6)
 	overlay_view = _make_padded_vbox(14)
@@ -139,12 +155,16 @@ func _switch_screen(target: String) -> void:
 	_set_view_visible(battle_view, target == "battle")
 	_set_view_visible(overlay_view, target in ["reward", "shop", "camp", "result"])
 
-	bg_tint.color = Color(0.02, 0.04, 0.10, 0.84) if target == "battle" else Color(0.03, 0.05, 0.12, 0.58)
 	if target == "battle":
+		bg_tex_rect.texture = ArcadeTheme.get_art("bg_lobby")
+		bg_tint.color = Color(0.02, 0.04, 0.10, 0.84)
 		AudioManager.set_bgm_mode("boss" if run_mgr.current_node_type == "boss" else "battle")
 	else:
 		engine.stop_battle()
 		AudioManager.set_bgm_mode("lobby")
+		if target != "lobby":
+			bg_tex_rect.texture = ArcadeTheme.get_art("bg_lobby")
+			bg_tint.color = Color(0.03, 0.05, 0.12, 0.60)
 
 	match target:
 		"lobby": _refresh_lobby()
@@ -162,157 +182,1148 @@ func _on_meta_changed() -> void:
 		_refresh_lobby()
 
 # ==============================================================================
-# 1. LANGRISSER V ROYAL KNIGHT HALL LOBBY
+# 1. MOBILE RPG 5-TAB LOBBY SHELL (TOP BAR + BODY + BOTTOM 5-TAB DOCK)
 # ==============================================================================
 func _build_lobby_shell() -> void:
-	# Hero Showcase Banner Card
-	var hero_banner := PanelContainer.new()
-	hero_banner.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1630e8"), Color("#e6b84c"), 12, 2, 10))
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12)
-	hb.add_child(ArcadeTheme.make_portrait("hero_lord", Vector2(88, 88), Color("#fce181"), 3))
+	# --- A. Shared Top Resource Bar ---
+	var top_bar := PanelContainer.new()
+	top_bar.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1426e0"), Color("#475569"), 0, 1, 8))
+	var thb := HBoxContainer.new()
+	thb.add_theme_constant_override("separation", 8)
 
-	var info_vb := VBoxContainer.new()
-	info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_vb.add_theme_constant_override("separation", 4)
-	var title_lbl := Label.new()
-	title_lbl.text = "星運聖劍騎士團"
-	title_lbl.add_theme_font_size_override("font_size", 24)
-	title_lbl.add_theme_color_override("font_color", Color("#fce181"))
-	info_vb.add_child(title_lbl)
+	var avatar := ArcadeTheme.make_portrait("hero_lord", Vector2(58, 58), Color("#fbbf24"), 2)
+	thb.add_child(avatar)
 
+	var id_vb := VBoxContainer.new()
+	id_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	id_vb.add_theme_constant_override("separation", 2)
+	lobby_lv_lbl = Label.new()
+	lobby_lv_lbl.add_theme_font_size_override("font_size", 15)
+	lobby_lv_lbl.add_theme_color_override("font_color", Color("#f8fafc"))
+	id_vb.add_child(lobby_lv_lbl)
+
+	var pow_pill := PanelContainer.new()
+	pow_pill.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#1f1608e0"), Color("#b45309"), 6, 1, 3))
+	lobby_power_lbl = Label.new()
+	lobby_power_lbl.add_theme_font_size_override("font_size", 16)
+	lobby_power_lbl.add_theme_color_override("font_color", Color("#fbbf24"))
+	pow_pill.add_child(lobby_power_lbl)
+	id_vb.add_child(pow_pill)
+	thb.add_child(id_vb)
+
+	# Compatibility label (hidden, kept for smoke tests / legacy logs)
 	lobby_header_lbl = Label.new()
-	lobby_header_lbl.add_theme_font_size_override("font_size", 18)
-	lobby_header_lbl.add_theme_color_override("font_color", Color("#f8fafc"))
-	info_vb.add_child(lobby_header_lbl)
+	lobby_header_lbl.visible = false
+	thb.add_child(lobby_header_lbl)
 
-	lobby_branch_lbl = Label.new()
-	lobby_branch_lbl.add_theme_font_size_override("font_size", 15)
-	lobby_branch_lbl.add_theme_color_override("font_color", Color("#7dd3fc"))
-	info_vb.add_child(lobby_branch_lbl)
-	hb.add_child(info_vb)
+	# Resource Pills + Audio + +200 Gift
+	var res_vb := VBoxContainer.new()
+	res_vb.add_theme_constant_override("separation", 4)
+	var res_top := HBoxContainer.new()
+	res_top.add_theme_constant_override("separation", 6)
 
-	var util_vb := VBoxContainer.new()
-	util_vb.add_theme_constant_override("separation", 5)
-	var util_top := HBoxContainer.new()
-	util_top.add_theme_constant_override("separation", 4)
+	var tok_box := PanelContainer.new()
+	tok_box.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#131c30e8"), Color("#eab308"), 8, 1, 4))
+	lobby_token_lbl = Label.new()
+	lobby_token_lbl.add_theme_font_size_override("font_size", 15)
+	lobby_token_lbl.add_theme_color_override("font_color", Color("#fef08a"))
+	tok_box.add_child(lobby_token_lbl)
+	res_top.add_child(tok_box)
+
+	var swp_box := PanelContainer.new()
+	swp_box.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#131c30e8"), Color("#22c55e"), 8, 1, 4))
+	lobby_sweep_lbl = Label.new()
+	lobby_sweep_lbl.add_theme_font_size_override("font_size", 15)
+	lobby_sweep_lbl.add_theme_color_override("font_color", Color("#86efac"))
+	swp_box.add_child(lobby_sweep_lbl)
+	res_top.add_child(swp_box)
+	res_vb.add_child(res_top)
+
+	var res_bot := HBoxContainer.new()
+	res_bot.alignment = BoxContainer.ALIGNMENT_END
+	res_bot.add_theme_constant_override("separation", 4)
 	var bgm_btn := Button.new()
 	bgm_btn.text = "🎵"
-	bgm_btn.custom_minimum_size = Vector2(46, 40)
+	bgm_btn.custom_minimum_size = Vector2(40, 32)
 	bgm_btn.pressed.connect(func():
 		AudioManager.bgm_enabled = not AudioManager.bgm_enabled
 		bgm_btn.text = "🎵" if AudioManager.bgm_enabled else "🔕"
 	)
-	var sound_btn := Button.new()
-	sound_btn.text = "🔊"
-	sound_btn.custom_minimum_size = Vector2(46, 40)
-	sound_btn.pressed.connect(func():
+	var sfx_btn := Button.new()
+	sfx_btn.text = "🔊"
+	sfx_btn.custom_minimum_size = Vector2(40, 32)
+	sfx_btn.pressed.connect(func():
 		AudioManager.sfx_enabled = not AudioManager.sfx_enabled
-		sound_btn.text = "🔊" if AudioManager.sfx_enabled else "🔇"
+		sfx_btn.text = "🔊" if AudioManager.sfx_enabled else "🔇"
 	)
-	util_top.add_child(bgm_btn); util_top.add_child(sound_btn)
-	util_vb.add_child(util_top)
-
 	var gift_btn := Button.new()
-	gift_btn.text = "🎁 +200幣"
-	gift_btn.custom_minimum_size = Vector2(96, 42)
-	gift_btn.add_theme_font_size_override("font_size", 15)
+	gift_btn.text = "🎁+200"
+	gift_btn.custom_minimum_size = Vector2(82, 32)
+	gift_btn.add_theme_font_size_override("font_size", 13)
 	ArcadeTheme.style_button(gift_btn, "gold")
 	gift_btn.pressed.connect(func():
 		SaveManager.meta["tokens"] = int(SaveManager.meta["tokens"]) + 200
+		status_toast = "🎁 領取測試補給 +200 星運代幣！"
 		AudioManager.play_sfx("coin")
 		SaveManager.save_meta()
 	)
-	util_vb.add_child(gift_btn)
-	hb.add_child(util_vb)
-	hero_banner.add_child(hb)
-	lobby_view.add_child(hero_banner)
+	res_bot.add_child(bgm_btn)
+	res_bot.add_child(sfx_btn)
+	res_bot.add_child(gift_btn)
+	res_vb.add_child(res_bot)
+	thb.add_child(res_vb)
+	top_bar.add_child(thb)
+	lobby_view.add_child(top_bar)
 
-	# 5 Royal Crimson/Gold Navigation Tabs
-	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 5)
-	for pair in [["talents", "🌳天賦"], ["equip", "👑裝備"], ["gadgets", "🔮魔導"], ["units", "⚔️兵種"], ["machine", "🪙改裝"]]:
-		var tb := Button.new()
-		tb.text = pair[1]
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 50)
-		tb.add_theme_font_size_override("font_size", 16)
+	# --- B. Dynamic Tab Body ---
+	lobby_body = VBoxContainer.new()
+	lobby_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lobby_body.add_theme_constant_override("separation", 0)
+	lobby_view.add_child(lobby_body)
+
+	# --- C. Bottom 5-Tab Navigation Dock ---
+	var nav_bar := PanelContainer.new()
+	nav_bar.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#121a2df5"), Color("#475569"), 0, 2, 6))
+	var nav_hb := HBoxContainer.new()
+	nav_hb.add_theme_constant_override("separation", 6)
+	var tabs := [
+		["camp", "🏕️\n營地"],
+		["equip", "🛡️\n裝備"],
+		["stage", "🗺️\n關卡"],
+		["talents", "🌳\n天賦"],
+		["dungeon", "🌀\n副本"]
+	]
+	for pair in tabs:
 		var tid: String = pair[0]
-		tb.pressed.connect(func(): lobby_tab = tid; AudioManager.play_sfx("tick"); _refresh_lobby())
-		tab_row.add_child(tb)
-		lobby_tab_btns[tid] = tb
-	lobby_view.add_child(tab_row)
+		var slot := Control.new()
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.custom_minimum_size = Vector2(0, 72)
 
-	# Scrollable Visual Card Area
+		var btn := Button.new()
+		btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+		btn.text = pair[1]
+		btn.add_theme_font_size_override("font_size", 16)
+		btn.pressed.connect(func():
+			lobby_tab = tid
+			status_toast = ""
+			AudioManager.play_sfx("tick")
+			_refresh_lobby()
+		)
+		slot.add_child(btn)
+
+		var badge := Label.new()
+		badge.text = "!"
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.custom_minimum_size = Vector2(24, 24)
+		badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		badge.offset_left = -26
+		badge.offset_right = -2
+		badge.offset_top = 2
+		badge.offset_bottom = 26
+		badge.add_theme_font_size_override("font_size", 14)
+		badge.add_theme_color_override("font_color", Color("#ffffff"))
+		badge.add_theme_stylebox_override("normal", ArcadeTheme.make_box(Color("#dc2626"), Color("#fef2f2"), 12, 2, 0))
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.visible = false
+		slot.add_child(badge)
+
+		nav_hb.add_child(slot)
+		lobby_nav_btns[tid] = btn
+		lobby_nav_badges[tid] = badge
+	nav_bar.add_child(nav_hb)
+	lobby_view.add_child(nav_bar)
+
+func _refresh_lobby() -> void:
+	# Update Backdrop based on active tab
+	if lobby_tab == "stage":
+		bg_tex_rect.texture = ArcadeTheme.get_art("bg_campfire_home")
+		bg_tint.color = Color(0.02, 0.04, 0.09, 0.16)
+	else:
+		bg_tex_rect.texture = ArcadeTheme.get_art("bg_lobby")
+		bg_tint.color = Color(0.03, 0.05, 0.12, 0.68)
+
+	# Update Shared Top Bar
+	var lv := SaveManager.get_hero_level()
+	var power := SaveManager.compute_combat_power()
+	var tokens := int(SaveManager.meta.get("tokens", 0))
+	var sweeps := int(SaveManager.meta.get("sweep_left", 6))
+	lobby_lv_lbl.text = "Lv.%d 星運指揮官" % lv
+	lobby_power_lbl.text = "⚔️ 戰力: %s" % SaveManager.format_power(power)
+	lobby_token_lbl.text = "🎟️ %d" % tokens
+	lobby_sweep_lbl.text = "⚡ %d/6" % sweeps
+	lobby_header_lbl.text = "🎟️ %d · 戰力 %s · 最高 F%d" % [tokens, SaveManager.format_power(power), int(SaveManager.meta.get("best_floor", 0))]
+
+	# Update Bottom 5-Tab Active State + Red '!' Badges
+	var badges := {
+		"camp": SaveManager.has_affordable_camp(),
+		"equip": SaveManager.has_mergeable_or_evolvable_equip(),
+		"stage": SaveManager.has_unclaimed_chest(),
+		"talents": SaveManager.has_affordable_talent(),
+		"dungeon": false
+	}
+	for tid in lobby_nav_btns.keys():
+		var btn: Button = lobby_nav_btns[tid]
+		var is_act: bool = (tid == lobby_tab)
+		ArcadeTheme.style_button(btn, "nav_active" if is_act else "nav_idle")
+		btn.offset_top = -6.0 if is_act else 4.0
+		var bd: Label = lobby_nav_badges[tid]
+		bd.visible = bool(badges.get(tid, false))
+
+	_clear_children(lobby_body)
+	match lobby_tab:
+		"stage": _render_stage_home_tab()
+		"equip": _render_equip_paperdoll_tab()
+		"camp": _render_camp_tab()
+		"talents": _render_talents_wrapper_tab()
+		"dungeon": _render_dungeon_tab()
+
+func _make_tab_scroller(pad: int = 10) -> VBoxContainer:
+	var mc := MarginContainer.new()
+	mc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mc.add_theme_constant_override("margin_left", pad)
+	mc.add_theme_constant_override("margin_right", pad)
+	mc.add_theme_constant_override("margin_top", pad)
+	mc.add_theme_constant_override("margin_bottom", pad)
+	lobby_body.add_child(mc)
+
 	var sc := ScrollContainer.new()
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	lobby_content = VBoxContainer.new()
-	lobby_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lobby_content.add_theme_constant_override("separation", 8)
-	sc.add_child(lobby_content)
-	lobby_view.add_child(sc)
+	mc.add_child(sc)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	sc.add_child(vb)
+	return vb
+
+func _has_mythic_equipped() -> bool:
+	var eq_b := SaveManager.get_master_equip_bonuses()
+	return not (eq_b.get("evo_skills", []) as Array).is_empty()
+
+# ==============================================================================
+# TAB 3: 🗺️ 關卡主頁 (CAMPFIRE HOME + 3-STAR CHESTS + SWEEP + 5-GADGET DOCK)
+# ==============================================================================
+func _render_stage_home_tab() -> void:
+	var max_st := SaveManager.get_max_unlocked_stage()
+	var sel_st := clampi(int(SaveManager.meta.get("selected_stage", max_st)), 1, max_st)
+	SaveManager.meta["selected_stage"] = sel_st
+	var stars := SaveManager.get_stage_stars(sel_st)
+	var diff_id := str(SaveManager.meta.get("difficulty", "normal"))
+	var diff_tag := "普通" if diff_id == "normal" else ("困難" if diff_id == "hard" else "地獄")
+
+	var wrap := MarginContainer.new()
+	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	wrap.add_theme_constant_override("margin_left", 10)
+	wrap.add_theme_constant_override("margin_right", 10)
+	wrap.add_theme_constant_override("margin_top", 10)
+	wrap.add_theme_constant_override("margin_bottom", 8)
+	lobby_body.add_child(wrap)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 8)
+	wrap.add_child(vb)
+
+	# 1. Stage Title Ribbon + Left/Right Selector + Difficulty Switcher
+	var ribbon := PanelContainer.new()
+	ribbon.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1322d8"), Color("#d4a84b"), 12, 2, 8))
+	var rhb := HBoxContainer.new()
+	rhb.add_theme_constant_override("separation", 8)
+
+	var prev_btn := Button.new()
+	prev_btn.text = "◀"
+	prev_btn.custom_minimum_size = Vector2(48, 44)
+	prev_btn.disabled = sel_st <= 1
+	ArcadeTheme.style_button(prev_btn, "cyan")
+	prev_btn.pressed.connect(func():
+		SaveManager.meta["selected_stage"] = maxi(1, sel_st - 1)
+		AudioManager.play_sfx("tick")
+		SaveManager.save_meta()
+	)
+	rhb.add_child(prev_btn)
+
+	var title_vb := VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 2)
+	var st_lbl := Label.new()
+	st_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	st_lbl.add_theme_font_size_override("font_size", 21)
+	st_lbl.add_theme_color_override("font_color", Color("#fef3c7"))
+	st_lbl.text = "[%s] 第 %d 關 · %s" % [diff_tag, sel_st, str(STAGE_NAMES.get(sel_st, "星運前線"))]
+	title_vb.add_child(st_lbl)
+
+	var star_row := HBoxContainer.new()
+	star_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	star_row.add_theme_constant_override("separation", 10)
+	var star_lbl := Label.new()
+	star_lbl.add_theme_font_size_override("font_size", 22)
+	star_lbl.add_theme_color_override("font_color", Color("#fbbf24") if stars > 0 else Color("#94a3b8"))
+	star_lbl.text = "★ ".repeat(stars) + "☆ ".repeat(3 - stars)
+	star_row.add_child(star_lbl)
+
+	var diff_btn := Button.new()
+	diff_btn.text = ("🟢普通" if diff_id == "normal" else ("🟠困難x1.4" if diff_id == "hard" else "🔴地獄x1.9")) + " ▾"
+	diff_btn.custom_minimum_size = Vector2(116, 30)
+	diff_btn.add_theme_font_size_override("font_size", 13)
+	ArcadeTheme.style_button(diff_btn, "emerald" if diff_id == "normal" else ("gold" if diff_id == "hard" else "crimson"))
+	diff_btn.pressed.connect(func():
+		var order := ["normal", "hard", "hell"]
+		var nxt: String = order[(order.find(diff_id) + 1) % 3]
+		SaveManager.meta["difficulty"] = nxt
+		AudioManager.play_sfx("tick")
+		SaveManager.save_meta()
+	)
+	star_row.add_child(diff_btn)
+	title_vb.add_child(star_row)
+	rhb.add_child(title_vb)
+
+	var next_btn := Button.new()
+	next_btn.text = "▶"
+	next_btn.custom_minimum_size = Vector2(48, 44)
+	next_btn.disabled = sel_st >= max_st
+	ArcadeTheme.style_button(next_btn, "cyan")
+	next_btn.pressed.connect(func():
+		SaveManager.meta["selected_stage"] = mini(max_st, sel_st + 1)
+		AudioManager.play_sfx("tick")
+		SaveManager.save_meta()
+	)
+	rhb.add_child(next_btn)
+	ribbon.add_child(rhb)
+	vb.add_child(ribbon)
+
+	# 2. Central Animated Campfire Stage (Hero + Campfire + Embers + Goblin Merchant)
+	var stage_box := Control.new()
+	stage_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage_box.custom_minimum_size = Vector2(0, 260)
+
+	var camp_stage := LobbyHeroStage.new()
+	camp_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	camp_stage.configure("campfire", _has_mythic_equipped(), SaveManager.get_active_hero_branch())
+	stage_box.add_child(camp_stage)
+
+	if not status_toast.is_empty():
+		var toast_panel := PanelContainer.new()
+		toast_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		toast_panel.offset_top = -44
+		toast_panel.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1428e8"), Color("#fbbf24"), 10, 2, 6))
+		var tlbl := Label.new()
+		tlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tlbl.add_theme_font_size_override("font_size", 15)
+		tlbl.add_theme_color_override("font_color", Color("#fef08a"))
+		tlbl.text = status_toast
+		toast_panel.add_child(tlbl)
+		stage_box.add_child(toast_panel)
+	vb.add_child(stage_box)
+
+	# 3. 3-Star Milestone Reward Chests Ribbon
+	var chest_panel := PanelContainer.new()
+	chest_panel.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0b1324d8"), Color("#475569"), 12, 2, 8))
+	var ch_hb := HBoxContainer.new()
+	ch_hb.add_theme_constant_override("separation", 8)
+	var chest_defs := [
+		[1, "1★ 通關獎勵"],
+		[2, "2★ 40%血量"],
+		[3, "3★ 80%開掃蕩"]
+	]
+	for cd in chest_defs:
+		var req: int = cd[0]
+		var desc_txt: String = cd[1]
+		var claimed := SaveManager.is_stage_chest_claimed(sel_st, req)
+		var can_claim := (stars >= req) and (not claimed)
+		var rew := SaveManager.get_stage_chest_reward(sel_st, req)
+
+		var cbtn := Button.new()
+		cbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cbtn.custom_minimum_size = Vector2(0, 96)
+		var bg_c := Color("#291c08f0") if can_claim else (Color("#12261de0") if claimed else Color("#111a2de0"))
+		var bd_c := Color("#fbbf24") if can_claim else (Color("#22c55e") if claimed else Color("#475569"))
+		cbtn.add_theme_stylebox_override("normal", ArcadeTheme.make_box(bg_c, bd_c, 10, 3 if can_claim else 2, 4))
+		cbtn.add_theme_stylebox_override("hover", ArcadeTheme.make_box(bg_c.lightened(0.08), Color("#fef08a"), 10, 3, 4))
+		cbtn.pressed.connect(func():
+			if can_claim:
+				var got := SaveManager.claim_stage_chest(sel_st, req)
+				status_toast = "🎁 領取第 %d 關 %d★ 寶箱：+%d 星運代幣！" % [sel_st, req, got]
+				_refresh_lobby()
+			elif claimed:
+				status_toast = "✅ 第 %d 關 %d★ 寶箱已領取完畢！" % [sel_st, req]
+				_refresh_lobby()
+			else:
+				status_toast = "🔒 需於第 %d 關達成 %s 才可開啟（獎勵 +%d 幣）" % [sel_st, desc_txt, rew]
+				AudioManager.play_sfx("tick")
+				_refresh_lobby()
+		)
+
+		var cvb := VBoxContainer.new()
+		cvb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cvb.alignment = BoxContainer.ALIGNMENT_CENTER
+		cvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cvb.add_theme_constant_override("separation", 2)
+
+		var icon_tr := TextureRect.new()
+		icon_tr.texture = ArcadeTheme.get_icon("chest_open" if claimed else "chest_closed")
+		icon_tr.custom_minimum_size = Vector2(46, 46)
+		icon_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cvb.add_child(icon_tr)
+
+		var clbl := Label.new()
+		clbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		clbl.add_theme_font_size_override("font_size", 12)
+		clbl.add_theme_color_override("font_color", Color("#fde047") if can_claim else (Color("#86efac") if claimed else Color("#cbd5e1")))
+		clbl.text = ("✨領+%d幣" % rew) if can_claim else ("✅已領取" if claimed else "%s (+%d)" % [desc_txt, rew])
+		clbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cvb.add_child(clbl)
+
+		cbtn.add_child(cvb)
+		ch_hb.add_child(cbtn)
+	chest_panel.add_child(ch_hb)
+	vb.add_child(chest_panel)
+
+	# 4. Big Yellow '開始闖關' + Blue '掃蕩' Action Row
+	var cta_row := HBoxContainer.new()
+	cta_row.add_theme_constant_override("separation", 10)
+
+	var play_btn := Button.new()
+	play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	play_btn.size_flags_stretch_ratio = 1.6
+	play_btn.custom_minimum_size = Vector2(0, 72)
+	play_btn.add_theme_font_size_override("font_size", 24)
+	play_btn.text = "⚔️ 開始闖關 (F%d)" % sel_st
+	ArcadeTheme.style_button(play_btn, "yellow_cta")
+	play_btn.pressed.connect(func(): _launch_run("standard"))
+	cta_row.add_child(play_btn)
+
+	var sweep_left := int(SaveManager.meta.get("sweep_left", 0))
+	var can_sweep := stars >= 3 and sweep_left > 0
+	var sweep_btn := Button.new()
+	sweep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sweep_btn.size_flags_stretch_ratio = 1.0
+	sweep_btn.custom_minimum_size = Vector2(0, 72)
+	sweep_btn.add_theme_font_size_override("font_size", 18)
+	sweep_btn.text = "⚡ 掃蕩 (%d/6)" % sweep_left if stars >= 3 else "🔒 掃蕩\n(需3★)"
+	sweep_btn.disabled = not can_sweep
+	if can_sweep:
+		ArcadeTheme.style_button(sweep_btn, "blue_sweep")
+	sweep_btn.pressed.connect(func():
+		var res := SaveManager.sweep_stage(sel_st)
+		if bool(res.get("ok", false)):
+			var eq_d: Dictionary = res.get("equip", {})
+			var extra := ""
+			if not eq_d.is_empty():
+				var ename := str(GameData.equipment.get(eq_d["def_id"], {}).get("name", eq_d["def_id"]))
+				extra = " ＋獲得【%s T%d】！" % [ename, int(eq_d["tier"])]
+			status_toast = "⚡ 掃蕩第 %d 關成功！+%d 幣%s" % [sel_st, int(res.get("tokens", 0)), extra]
+		else:
+			status_toast = str(res.get("msg", "無法掃蕩"))
+		_refresh_lobby()
+	)
+	cta_row.add_child(sweep_btn)
+	vb.add_child(cta_row)
+
+	# 5. Bottom 5-Slot Equipped Magic Gadgets Quick-Bar (like reference skill bar)
+	var dock := PanelContainer.new()
+	dock.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#121d33ec"), Color("#64748b"), 12, 2, 6))
+	var dhb := HBoxContainer.new()
+	dhb.add_theme_constant_override("separation", 6)
+
+	var br := SaveManager.get_active_hero_branch()
+	var br_icon := "⚔️" if br == "sword" else ("🐉" if br == "dragon" else ("☄️" if br == "meteor" else "👑"))
+	var orb_btn := Button.new()
+	orb_btn.text = br_icon + "\n奧義"
+	orb_btn.custom_minimum_size = Vector2(62, 64)
+	orb_btn.add_theme_font_size_override("font_size", 14)
+	ArcadeTheme.style_button(orb_btn, "crimson")
+	orb_btn.pressed.connect(func():
+		lobby_tab = "talents"
+		AudioManager.play_sfx("tick")
+		_refresh_lobby()
+	)
+	dhb.add_child(orb_btn)
+
+	var eq_g: Array = SaveManager.meta.get("equipped_gadgets", [])
+	for i: int in range(5):
+		var gbtn := Button.new()
+		gbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gbtn.custom_minimum_size = Vector2(0, 64)
+		gbtn.add_theme_font_size_override("font_size", 12)
+		if i < eq_g.size():
+			var gid := str(eq_g[i])
+			var glv := int(SaveManager.meta["gadget_levels"].get(gid, 1))
+			gbtn.text = "%s\nLv.%d" % [str(GADGET_SHORT.get(gid, gid)), glv]
+			ArcadeTheme.style_button(gbtn, "cyan")
+		else:
+			gbtn.text = "空槽"
+			ArcadeTheme.style_button(gbtn, "nav_idle")
+		gbtn.pressed.connect(func():
+			lobby_tab = "camp"
+			camp_subtab = "gadgets"
+			AudioManager.play_sfx("tick")
+			_refresh_lobby()
+		)
+		dhb.add_child(gbtn)
+
+	dock.add_child(dhb)
+	vb.add_child(dock)
+
+# ==============================================================================
+# TAB 2: 🛡️ 裝備 (PAPER-DOLL PEDESTAL + 5-COL COLORED-TIER ICON GRID)
+# ==============================================================================
+func _render_equip_paperdoll_tab() -> void:
+	# 1. Top Sunlit Stone Pedestal Showcase (Weapon / Armor | Hero | Accessory / Evo)
+	var ped_panel := PanelContainer.new()
+	ped_panel.custom_minimum_size = Vector2(0, 320)
+	ped_panel.clip_contents = true
+	ped_panel.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#102016"), Color("#475569"), 0, 2, 0))
+
+	var ped_bg := TextureRect.new()
+	ped_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ped_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ped_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	ped_bg.texture = ArcadeTheme.get_art("bg_equip_pedestal")
+	ped_panel.add_child(ped_bg)
+
+	var ped_mc := MarginContainer.new()
+	ped_mc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ped_mc.add_theme_constant_override("margin_left", 10)
+	ped_mc.add_theme_constant_override("margin_right", 10)
+	ped_mc.add_theme_constant_override("margin_top", 10)
+	ped_mc.add_theme_constant_override("margin_bottom", 8)
+	ped_panel.add_child(ped_mc)
+
+	var ped_hb := HBoxContainer.new()
+	ped_hb.add_theme_constant_override("separation", 8)
+	ped_mc.add_child(ped_hb)
+
+	# Left Column: Weapon + Armor
+	var left_col := VBoxContainer.new()
+	left_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	left_col.add_theme_constant_override("separation", 14)
+	left_col.add_child(_make_equipped_slot_box("weapon", "武器"))
+	left_col.add_child(_make_equipped_slot_box("armor", "防具"))
+	ped_hb.add_child(left_col)
+
+	# Center Column: Animated Breathing Hero on Pedestal + Stat Plate
+	var center_col := VBoxContainer.new()
+	center_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_col.add_theme_constant_override("separation", 4)
+
+	var ped_stage := LobbyHeroStage.new()
+	ped_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ped_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ped_stage.configure("pedestal", _has_mythic_equipped(), SaveManager.get_active_hero_branch())
+	center_col.add_child(ped_stage)
+
+	var eq_b := SaveManager.get_master_equip_bonuses()
+	var stat_plate := PanelContainer.new()
+	stat_plate.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0d1526d8"), Color("#94a3b8"), 8, 2, 5))
+	var stat_lbl := Label.new()
+	stat_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stat_lbl.add_theme_font_size_override("font_size", 13)
+	stat_lbl.add_theme_color_override("font_color", Color("#fef3c7"))
+	stat_lbl.text = "⚔️攻+%d · 🏰血+%d · ⚡速+%d%% · 🪙+%.2f/s" % [
+		int(eq_b.get("ally_atk", 0)), int(eq_b.get("castle_hp", 0)),
+		int(eq_b.get("ally_spd_pct", 0)), float(eq_b.get("coin_per_sec", 0.0))
+	]
+	stat_plate.add_child(stat_lbl)
+	center_col.add_child(stat_plate)
+	ped_hb.add_child(center_col)
+
+	# Right Column: Accessory + Evo Crest
+	var right_col := VBoxContainer.new()
+	right_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	right_col.add_theme_constant_override("separation", 14)
+	right_col.add_child(_make_equipped_slot_box("accessory", "飾品"))
+	right_col.add_child(_make_evo_crest_box(eq_b.get("evo_skills", [])))
+	ped_hb.add_child(right_col)
+
+	lobby_body.add_child(ped_panel)
+
+	# 2. Action Strip (鍛造 / 三連 / 超進化 / 一鍵合成!)
+	var act_bar := PanelContainer.new()
+	act_bar.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#131d32f5"), Color("#475569"), 0, 1, 8))
+	var ahb := HBoxContainer.new()
+	ahb.add_theme_constant_override("separation", 6)
+
+	var f1 := Button.new()
+	f1.text = "⚒️鍛造\n🎟️15"
+	f1.custom_minimum_size = Vector2(92, 56)
+	f1.add_theme_font_size_override("font_size", 14)
+	ArcadeTheme.style_button(f1, "cyan")
+	f1.disabled = int(SaveManager.meta["tokens"]) < 15
+	f1.pressed.connect(func():
+		var res := SaveManager.forge_chest(1)
+		if not res.is_empty():
+			selected_equip_uid = int(res[0]["uid"])
+			status_toast = "⚒️ 鍛造獲得【%s T%d】！" % [str(GameData.equipment[res[0]["def_id"]]["name"]), int(res[0]["tier"])]
+			_refresh_lobby()
+	)
+	ahb.add_child(f1)
+
+	var f3 := Button.new()
+	f3.text = "⚒️三連\n🎟️40"
+	f3.custom_minimum_size = Vector2(92, 56)
+	f3.add_theme_font_size_override("font_size", 14)
+	ArcadeTheme.style_button(f3, "gold")
+	f3.disabled = int(SaveManager.meta["tokens"]) < 40
+	f3.pressed.connect(func():
+		var res := SaveManager.forge_chest(3)
+		if not res.is_empty():
+			selected_equip_uid = int(res[res.size() - 1]["uid"])
+			status_toast = "⚒️ 三連鍛造完成！快點擊一鍵合成進化！"
+			_refresh_lobby()
+	)
+	ahb.add_child(f3)
+
+	var evo_ready := false
+	for rec in GameData.equip_evolutions:
+		if SaveManager.can_evolve_recipe(rec):
+			evo_ready = true
+			break
+	var evo_btn := Button.new()
+	evo_btn.text = ("✨超進化!" if evo_ready else "✨超進化") + ("\n▲收合" if show_evo_drawer else "\n▼配方")
+	evo_btn.custom_minimum_size = Vector2(106, 56)
+	evo_btn.add_theme_font_size_override("font_size", 14)
+	ArcadeTheme.style_button(evo_btn, "violet")
+	evo_btn.pressed.connect(func():
+		show_evo_drawer = not show_evo_drawer
+		AudioManager.play_sfx("tick")
+		_refresh_lobby()
+	)
+	ahb.add_child(evo_btn)
+
+	var merge_btn := Button.new()
+	merge_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	merge_btn.custom_minimum_size = Vector2(0, 56)
+	merge_btn.add_theme_font_size_override("font_size", 17)
+	merge_btn.text = "⚡ 一鍵合成 !" if SaveManager.has_mergeable_or_evolvable_equip() else "⚡ 一鍵合成"
+	ArcadeTheme.style_button(merge_btn, "wood_merge")
+	merge_btn.pressed.connect(func():
+		var cnt := SaveManager.auto_merge_all_equipment()
+		if cnt > 0:
+			status_toast = "⚡ 一鍵合成完成！共進階 %d 件裝備！" % cnt
+		else:
+			status_toast = "目前沒有可合成的同名同階裝備（兩件同名可升階）"
+			AudioManager.play_sfx("tick")
+		_refresh_lobby()
+	)
+	ahb.add_child(merge_btn)
+	act_bar.add_child(ahb)
+	lobby_body.add_child(act_bar)
+
+	# 3. Optional T5 Mythic Evolution Drawer
+	if show_evo_drawer:
+		var ed := PanelContainer.new()
+		ed.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#1d1033f2"), Color("#f59e0b"), 0, 2, 8))
+		var evb := VBoxContainer.new()
+		evb.add_theme_constant_override("separation", 5)
+		var et := Label.new()
+		et.text = "✨ T5 神話超進化配方（消耗兩件指定 T2+ 裝備）"
+		et.add_theme_font_size_override("font_size", 14)
+		et.add_theme_color_override("font_color", Color("#fde047"))
+		evb.add_child(et)
+		for rec in GameData.equip_evolutions:
+			var r_ok := SaveManager.can_evolve_recipe(rec)
+			var res_id: String = str(rec["result"])
+			var res_name: String = str(GameData.equipment.get(res_id, {}).get("name", res_id))
+			var n0: String = str(GameData.equipment.get(rec["need"][0], {}).get("name", rec["need"][0]))
+			var n1: String = str(GameData.equipment.get(rec["need"][1], {}).get("name", rec["need"][1]))
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 6)
+			var ic := TextureRect.new()
+			ic.texture = ArcadeTheme.get_icon(res_id)
+			ic.custom_minimum_size = Vector2(36, 36)
+			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			row.add_child(ic)
+			var lb := Label.new()
+			lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lb.add_theme_font_size_override("font_size", 14)
+			lb.text = "%s = %s + %s" % [res_name, n0, n1]
+			row.add_child(lb)
+			var eb := Button.new()
+			eb.text = "⚡進化" if r_ok else "缺料"
+			eb.custom_minimum_size = Vector2(82, 36)
+			eb.disabled = not r_ok
+			if r_ok:
+				ArcadeTheme.style_button(eb, "gold")
+			var rid := str(rec["id"])
+			eb.pressed.connect(func():
+				if SaveManager.evolve_equipment(rid):
+					status_toast = "✨ 神話誕生！已進化【%s】並自動裝備！" % res_name
+					show_evo_drawer = false
+					_refresh_lobby()
+			)
+			row.add_child(eb)
+			evb.add_child(row)
+		ed.add_child(evb)
+		lobby_body.add_child(ed)
+
+	# 4. Filter Strip + Bag Capacity Counter
+	var bag: Array = SaveManager.meta.get("equip_bag", [])
+	var fbar := PanelContainer.new()
+	fbar.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1424f0"), Color("#334155"), 0, 1, 6))
+	var fhb := HBoxContainer.new()
+	fhb.add_theme_constant_override("separation", 6)
+	for fp in [["all", "全部"], ["weapon", "武器"], ["armor", "防具"], ["accessory", "飾品"]]:
+		var fid: String = fp[0]
+		var fb := Button.new()
+		fb.text = fp[1]
+		fb.custom_minimum_size = Vector2(68, 34)
+		fb.add_theme_font_size_override("font_size", 14)
+		ArcadeTheme.style_button(fb, "gold" if fid == equip_filter else "nav_idle")
+		fb.pressed.connect(func():
+			equip_filter = fid
+			AudioManager.play_sfx("tick")
+			_refresh_lobby()
+		)
+		fhb.add_child(fb)
+	var cap_lbl := Label.new()
+	cap_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cap_lbl.add_theme_font_size_override("font_size", 15)
+	cap_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
+	cap_lbl.text = "🎒 %d/30" % bag.size()
+	fhb.add_child(cap_lbl)
+	fbar.add_child(fhb)
+	lobby_body.add_child(fbar)
+
+	# 5. Selected Item Inspector Bar (or Toast)
+	var sel_item := _resolve_selected_equip()
+	if not sel_item.is_empty():
+		lobby_body.add_child(_make_equip_inspector_bar(sel_item))
+
+	# 6. Bottom 5-Column Colored-Tier Icon Grid Inventory
+	var inv_vb := _make_tab_scroller(8)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+
+	var counts := {}
+	for it in bag:
+		var k := "%s|%d" % [str(it["def_id"]), int(it["tier"])]
+		counts[k] = int(counts.get(k, 0)) + 1
+
+	var sorted_bag := bag.duplicate()
+	sorted_bag.sort_custom(func(a, b):
+		var sa: String = str(GameData.equipment.get(a["def_id"], {}).get("slot", "weapon"))
+		var sb_s: String = str(GameData.equipment.get(b["def_id"], {}).get("slot", "weapon"))
+		var is_eq_a := 1 if SaveManager.meta["equipped"].get(sa) == int(a["uid"]) else 0
+		var is_eq_b := 1 if SaveManager.meta["equipped"].get(sb_s) == int(b["uid"]) else 0
+		if is_eq_a != is_eq_b:
+			return is_eq_a > is_eq_b
+		if int(a["tier"]) != int(b["tier"]):
+			return int(a["tier"]) > int(b["tier"])
+		return int(a["uid"]) < int(b["uid"])
+	)
+
+	for it in sorted_bag:
+		var def: Dictionary = GameData.equipment.get(it["def_id"], {})
+		var slot: String = str(def.get("slot", "weapon"))
+		if equip_filter != "all" and slot != equip_filter:
+			continue
+		grid.add_child(_make_inventory_icon_tile(it, counts))
+
+	# Fill trailing empty dark slots to look like a tidy 5-column grid
+	var rem := grid.get_child_count() % 5
+	if rem != 0 or grid.get_child_count() < 15:
+		var target_cells := maxi(15, grid.get_child_count() + ((5 - rem) % 5))
+		for _e: int in range(grid.get_child_count(), target_cells):
+			var empty := PanelContainer.new()
+			empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			empty.custom_minimum_size = Vector2(0, 114)
+			empty.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0f172ab0"), Color("#1e293b"), 10, 2, 4))
+			grid.add_child(empty)
+
+	inv_vb.add_child(grid)
+
+func _make_equipped_slot_box(slot: String, label_txt: String) -> Button:
+	var uid = SaveManager.meta["equipped"].get(slot, null)
+	var item := {}
+	if uid != null:
+		for it in SaveManager.meta.get("equip_bag", []):
+			if int(it["uid"]) == int(uid):
+				item = it
+				break
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(88, 88)
+	var tier := int(item.get("tier", 0))
+	var bg_c := ArcadeTheme.get_tier_bg(tier) if tier > 0 else Color("#0f172acc")
+	var bd_c := ArcadeTheme.get_tier_color(tier) if tier > 0 else Color("#475569")
+	btn.add_theme_stylebox_override("normal", ArcadeTheme.make_box(bg_c, bd_c, 10, 3 if tier > 0 else 2, 4))
+	btn.add_theme_stylebox_override("hover", ArcadeTheme.make_box(bg_c.lightened(0.1), Color("#fef08a"), 10, 3, 4))
+
+	if not item.is_empty():
+		var tr := TextureRect.new()
+		tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tr.offset_left = 6; tr.offset_top = 6; tr.offset_right = -6; tr.offset_bottom = -16
+		tr.texture = ArcadeTheme.get_icon(str(item["def_id"]))
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(tr)
+
+		var tl := Label.new()
+		tl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		tl.offset_top = -22
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tl.add_theme_font_size_override("font_size", 13)
+		tl.add_theme_color_override("font_color", Color("#fef08a") if tier == 5 else Color("#ffffff"))
+		tl.text = "%s T%d" % [label_txt, tier]
+		tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(tl)
+
+		var sel_u := int(item["uid"])
+		btn.pressed.connect(func():
+			selected_equip_uid = sel_u
+			AudioManager.play_sfx("tick")
+			_refresh_lobby()
+		)
+	else:
+		btn.text = label_txt + "\n(空)"
+		btn.add_theme_font_size_override("font_size", 14)
+		btn.pressed.connect(func():
+			equip_filter = slot
+			AudioManager.play_sfx("tick")
+			_refresh_lobby()
+		)
+	return btn
+
+func _make_evo_crest_box(evo_skills: Array) -> Button:
+	var has_evo := not evo_skills.is_empty()
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(88, 88)
+	var bg_c := Color("#581c87e8") if has_evo else Color("#0f172acc")
+	var bd_c := Color("#fbbf24") if has_evo else Color("#475569")
+	btn.add_theme_stylebox_override("normal", ArcadeTheme.make_box(bg_c, bd_c, 10, 3 if has_evo else 2, 4))
+	btn.text = ("✨神話\n已覺醒" if has_evo else "🔒神話\n超進化")
+	btn.add_theme_font_size_override("font_size", 14)
+	btn.pressed.connect(func():
+		show_evo_drawer = not show_evo_drawer
+		AudioManager.play_sfx("tick")
+		_refresh_lobby()
+	)
+	return btn
+
+func _resolve_selected_equip() -> Dictionary:
+	var bag: Array = SaveManager.meta.get("equip_bag", [])
+	if bag.is_empty():
+		return {}
+	if selected_equip_uid >= 0:
+		for it in bag:
+			if int(it["uid"]) == selected_equip_uid:
+				return it
+	selected_equip_uid = int(bag[0]["uid"])
+	return bag[0]
+
+func _make_equip_inspector_bar(it: Dictionary) -> PanelContainer:
+	var def: Dictionary = GameData.equipment.get(it["def_id"], {})
+	var tier := int(it["tier"])
+	var slot := str(def.get("slot", "weapon"))
+	var uid := int(it["uid"])
+	var is_eq: bool = (SaveManager.meta["equipped"].get(slot) == uid)
+
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#121c33f5"), ArcadeTheme.get_tier_color(tier), 0, 2, 8))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+
+	var ic_box := PanelContainer.new()
+	ic_box.custom_minimum_size = Vector2(54, 54)
+	ic_box.add_theme_stylebox_override("panel", ArcadeTheme.make_box(ArcadeTheme.get_tier_bg(tier), ArcadeTheme.get_tier_color(tier), 8, 2, 4))
+	var ic := TextureRect.new()
+	ic.texture = ArcadeTheme.get_icon(str(it["def_id"]))
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic_box.add_child(ic)
+	hb.add_child(ic_box)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	var nm := Label.new()
+	nm.add_theme_font_size_override("font_size", 16)
+	nm.add_theme_color_override("font_color", ArcadeTheme.get_tier_color(tier))
+	var slot_cn := "武器" if slot == "weapon" else ("防具" if slot == "armor" else "飾品")
+	nm.text = "%s [T%d · %s] %s" % [str(def.get("name", it["def_id"])), tier, slot_cn, "✅穿戴中" if is_eq else ""]
+	info.add_child(nm)
+
+	var st_lbl := Label.new()
+	st_lbl.add_theme_font_size_override("font_size", 13)
+	st_lbl.add_theme_color_override("font_color", Color("#cbd5e1"))
+	st_lbl.text = _format_equip_stats(def, tier) if status_toast.is_empty() else status_toast
+	info.add_child(st_lbl)
+	hb.add_child(info)
+
+	var eq_btn := Button.new()
+	eq_btn.text = "卸下" if is_eq else "裝備"
+	eq_btn.custom_minimum_size = Vector2(74, 48)
+	ArcadeTheme.style_button(eq_btn, "crimson" if is_eq else "emerald")
+	eq_btn.pressed.connect(func():
+		status_toast = ""
+		SaveManager.toggle_equip_item(uid)
+	)
+	hb.add_child(eq_btn)
+
+	# Count duplicates for single merge button
+	var dup_cnt := 0
+	for b_it in SaveManager.meta.get("equip_bag", []):
+		if str(b_it["def_id"]) == str(it["def_id"]) and int(b_it["tier"]) == tier:
+			dup_cnt += 1
+	if dup_cnt >= 2 and tier < 4:
+		var mg_btn := Button.new()
+		mg_btn.text = "合T%d" % (tier + 1)
+		mg_btn.custom_minimum_size = Vector2(76, 48)
+		ArcadeTheme.style_button(mg_btn, "gold")
+		var did := str(it["def_id"])
+		mg_btn.pressed.connect(func():
+			status_toast = "✨ 合成升階成功！"
+			SaveManager.merge_same_equipment(did, tier)
+		)
+		hb.add_child(mg_btn)
+
+	p.add_child(hb)
+	return p
+
+func _format_equip_stats(def: Dictionary, tier: int) -> String:
+	var tier_mults := { 1: 1.0, 2: 1.6, 3: 2.35, 4: 3.3, 5: 4.5 }
+	var mult: float = 1.0 if bool(def.get("is_evo", false)) else float(tier_mults.get(tier, 1.0))
+	var parts: Array[String] = []
+	var stats: Dictionary = def.get("stats", {})
+	for k in stats.keys():
+		var val := float(stats[k]) * mult
+		match str(k):
+			"ally_atk": parts.append("全軍攻+%d" % int(round(val)))
+			"castle_hp": parts.append("主城血+%d" % int(round(val)))
+			"ally_spd_pct": parts.append("攻速+%d%%" % int(round(val)))
+			"ult_charge_pct": parts.append("集氣+%d%%" % int(round(val)))
+			"coin_per_sec": parts.append("產幣+%.2f/s" % val)
+			"thorns_poison": parts.append("反傷毒+%d" % int(round(val)))
+			"spin_discount": parts.append("轉費-%d" % int(round(val)))
+			"kill_ult_boost": parts.append("擊殺氣+%d" % int(round(val)))
+	return " · ".join(parts)
+
+func _make_inventory_icon_tile(it: Dictionary, counts: Dictionary) -> Button:
+	var def: Dictionary = GameData.equipment.get(it["def_id"], {})
+	var tier := int(it["tier"])
+	var uid := int(it["uid"])
+	var slot := str(def.get("slot", "weapon"))
+	var is_eq: bool = (SaveManager.meta["equipped"].get(slot) == uid)
+	var is_sel: bool = (uid == selected_equip_uid)
+	var can_merge: bool = (tier < 4 and int(counts.get("%s|%d" % [str(it["def_id"]), tier], 0)) >= 2)
+
+	var btn := Button.new()
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2(0, 114)
+	var bd_col := Color("#ffffff") if is_sel else ArcadeTheme.get_tier_color(tier)
+	btn.add_theme_stylebox_override("normal", ArcadeTheme.make_box(ArcadeTheme.get_tier_bg(tier), bd_col, 10, 4 if is_sel else 2, 4))
+	btn.add_theme_stylebox_override("hover", ArcadeTheme.make_box(ArcadeTheme.get_tier_bg(tier).lightened(0.12), Color("#fef08a"), 10, 3, 4))
+	btn.pressed.connect(func():
+		status_toast = ""
+		selected_equip_uid = uid
+		AudioManager.play_sfx("tick")
+		_refresh_lobby()
+	)
+
+	var tr := TextureRect.new()
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.offset_left = 10; tr.offset_top = 10; tr.offset_right = -10; tr.offset_bottom = -20
+	tr.texture = ArcadeTheme.get_icon(str(it["def_id"]))
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(tr)
+
+	if is_eq:
+		var eq_tag := Label.new()
+		eq_tag.text = "裝"
+		eq_tag.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		eq_tag.offset_left = 4; eq_tag.offset_top = 3; eq_tag.offset_right = 30; eq_tag.offset_bottom = 25
+		eq_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		eq_tag.add_theme_font_size_override("font_size", 12)
+		eq_tag.add_theme_color_override("font_color", Color("#ffffff"))
+		eq_tag.add_theme_stylebox_override("normal", ArcadeTheme.make_box(Color("#16a34a"), Color("#dcfce7"), 6, 1, 1))
+		eq_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(eq_tag)
+	elif can_merge:
+		var dot := Label.new()
+		dot.text = "▲"
+		dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		dot.offset_left = -24; dot.offset_top = 3; dot.offset_right = -4; dot.offset_bottom = 23
+		dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dot.add_theme_font_size_override("font_size", 12)
+		dot.add_theme_color_override("font_color", Color("#fef08a"))
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(dot)
+
+	var tl := Label.new()
+	tl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	tl.offset_top = -22
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tl.add_theme_font_size_override("font_size", 13)
+	tl.add_theme_color_override("font_color", Color("#fde047") if tier == 5 else Color("#f8fafc"))
+	tl.text = "T%d %s" % [tier, str(def.get("name", "")).substr(0, 3)]
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(tl)
+	return btn
+
+# ==============================================================================
+# TAB 1: 🏕️ 營地 (SUB-TABS: 兵種 / 改裝 / 魔導)
+# ==============================================================================
+func _render_camp_tab() -> void:
+	var sub_bar := PanelContainer.new()
+	sub_bar.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0d1528ee"), Color("#475569"), 0, 1, 8))
+	var shb := HBoxContainer.new()
+	shb.add_theme_constant_override("separation", 8)
+	for sp in [["units", "⚔️ 兵種營地"], ["machine", "🪙 機台改裝"], ["gadgets", "🔮 魔導工坊"]]:
+		var sid: String = sp[0]
+		var sb := Button.new()
+		sb.text = sp[1]
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.custom_minimum_size = Vector2(0, 44)
+		sb.add_theme_font_size_override("font_size", 16)
+		ArcadeTheme.style_button(sb, "tab_active" if sid == camp_subtab else "tab_idle")
+		sb.pressed.connect(func():
+			camp_subtab = sid
+			AudioManager.play_sfx("tick")
+			_refresh_lobby()
+		)
+		shb.add_child(sb)
+	sub_bar.add_child(shb)
+	lobby_body.add_child(sub_bar)
+
+	var content_vb := _make_tab_scroller(10)
+	match camp_subtab:
+		"units": _populate_units_tab(content_vb)
+		"machine": _populate_machine_tab(content_vb)
+		"gadgets": _populate_gadgets_tab(content_vb)
+
+# ==============================================================================
+# TAB 4: 🌳 天賦 (HERO TALENT TREE)
+# ==============================================================================
+func _render_talents_wrapper_tab() -> void:
+	var content_vb := _make_tab_scroller(10)
+	_populate_talents_tab(content_vb)
+
+# ==============================================================================
+# TAB 5: 🌀 副本 (ENDLESS TOWER + DAILY CHALLENGE)
+# ==============================================================================
+func _render_dungeon_tab() -> void:
+	var vb := _make_tab_scroller(12)
+
+	var hdr := Label.new()
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 22)
+	hdr.add_theme_color_override("font_color", Color("#fce181"))
+	hdr.text = "🌀 特殊挑戰副本大廳"
+	vb.add_child(hdr)
 
 	# Difficulty Selector
+	var diff_id := str(SaveManager.meta.get("difficulty", "normal"))
 	var diff_row := HBoxContainer.new()
 	diff_row.add_theme_constant_override("separation", 6)
-	for d_pair in [["normal", "🟢 普通"], ["hard", "🟠 困難 x1.4"], ["hell", "🔴 地獄 x1.9"]]:
+	for d_pair in [["normal", "🟢 普通 x1.0"], ["hard", "🟠 困難 x1.4"], ["hell", "🔴 地獄 x1.9"]]:
+		var did: String = d_pair[0]
 		var db := Button.new()
 		db.text = d_pair[1]
 		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		db.custom_minimum_size = Vector2(0, 44)
-		db.add_theme_font_size_override("font_size", 16)
-		var did: String = d_pair[0]
+		db.add_theme_font_size_override("font_size", 15)
+		ArcadeTheme.style_button(db, "gold" if did == diff_id else "tab_idle")
 		db.pressed.connect(func():
 			SaveManager.meta["difficulty"] = did
 			AudioManager.play_sfx("tick")
 			SaveManager.save_meta()
 		)
 		diff_row.add_child(db)
-		lobby_diff_btns[did] = db
-	lobby_view.add_child(diff_row)
+	vb.add_child(diff_row)
 
-	# 3 Embossed Expedition Launch Buttons
-	var launch_row := HBoxContainer.new()
-	launch_row.add_theme_constant_override("separation", 6)
-	for m_pair in [["standard", "⚔️ 標準遠征", "gold"], ["endless", "♾️ 無盡爬塔", "violet"], ["daily", "📅 每日挑戰", "emerald"]]:
-		var mb := Button.new()
-		mb.text = m_pair[1]
-		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mb.custom_minimum_size = Vector2(0, 68)
-		mb.add_theme_font_size_override("font_size", 19)
-		ArcadeTheme.style_button(mb, m_pair[2])
-		var mid: String = m_pair[0]
-		mb.pressed.connect(func(): _launch_run(mid))
-		launch_row.add_child(mb)
-	lobby_view.add_child(launch_row)
+	# Card 1: Endless Tower
+	var best_end := int(SaveManager.meta.get("best_endless_floor", 0))
+	vb.add_child(_make_dungeon_card(
+		"boss_citadel", Color("#a855f7"), "♾️ 無盡星塔（極限爬層）",
+		"歷史最高紀錄：第 %d 層\n・無樓層上限，敵軍隨層數指數進化\n・每 6 層鎮守無盡霸主，擊破必掉精良主人裝備\n・每多推進 1 層額外結算 +10 星運代幣" % best_end,
+		"♾️ 進入無盡爬塔", "violet", func(): _launch_run("endless")
+	))
 
-func _refresh_lobby() -> void:
+	# Card 2: Daily Challenge
+	var dt := Time.get_date_dict_from_system()
+	var dkey := "%04d-%02d-%02d" % [dt["year"], dt["month"], dt["day"]]
+	var dbest := int(SaveManager.meta.get("daily_best", {}).get(dkey, 0))
+	vb.add_child(_make_dungeon_card(
+		"lucky_train", Color("#10b981"), "📅 每日星運挑戰（%s）" % dkey,
+		"今日最高積分：%d 分\n・全服同日固定隨機種子，考驗輪盤與魔導具營運\n・固定 6 層完整遠征，通關贈送豐厚代幣與裝備\n・可重複挑戰刷新當日最佳成績" % dbest,
+		"📅 開始每日挑戰", "emerald", func(): _launch_run("daily")
+	))
+
+func _make_dungeon_card(art_key: String, accent: Color, title_txt: String, desc_txt: String, btn_txt: String, btn_style: String, cb: Callable) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0e1730eb"), accent, 14, 2, 12))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	top.add_child(ArcadeTheme.make_portrait(art_key, Vector2(96, 96), accent, 3))
+
+	var tvb := VBoxContainer.new()
+	tvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tvb.add_theme_constant_override("separation", 4)
+	var tl := Label.new()
+	tl.text = title_txt
+	tl.add_theme_font_size_override("font_size", 20)
+	tl.add_theme_color_override("font_color", accent.lightened(0.25))
+	tvb.add_child(tl)
+
+	var dl := Label.new()
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	dl.add_theme_font_size_override("font_size", 15)
+	dl.add_theme_color_override("font_color", Color("#e2e8f0"))
+	dl.text = desc_txt
+	tvb.add_child(dl)
+	top.add_child(tvb)
+	vb.add_child(top)
+
+	var btn := Button.new()
+	btn.text = btn_txt
+	btn.custom_minimum_size = Vector2(0, 58)
+	btn.add_theme_font_size_override("font_size", 20)
+	ArcadeTheme.style_button(btn, btn_style)
+	btn.pressed.connect(cb)
+	vb.add_child(btn)
+
+	card.add_child(vb)
+	return card
+
+# ==============================================================================
+# SHARED CONTENT BUILDERS (TALENTS / GADGETS / UNITS / MACHINE)
+# ==============================================================================
+func _populate_talents_tab(target_vb: VBoxContainer) -> void:
 	var br := SaveManager.get_active_hero_branch()
-	var br_txt := "⚔️ 連續劍（破甲連斬）" if br == "sword" else ("🐉 召喚龍（遠古聖龍）" if br == "dragon" else ("☄️ 流星雨（星殞轟炸）" if br == "meteor" else "👑 尚未覺醒奧義（點滿天賦解鎖）"))
-	var diff_id := str(SaveManager.meta.get("difficulty", "normal"))
-	lobby_header_lbl.text = "🎟️ 星運代幣：%d   ·   最高層：F%d" % [int(SaveManager.meta.get("tokens", 0)), int(SaveManager.meta.get("best_floor", 0))]
-	lobby_branch_lbl.text = "當前聖劍流派：" + br_txt
-	for tid in lobby_tab_btns.keys():
-		ArcadeTheme.style_button(lobby_tab_btns[tid], "tab_active" if tid == lobby_tab else "tab_idle")
-	for did in lobby_diff_btns.keys():
-		ArcadeTheme.style_button(lobby_diff_btns[did], "gold" if did == diff_id else "tab_idle")
-	_clear_children(lobby_content)
+	var br_txt := "⚔️ 連續劍（破甲連斬）" if br == "sword" else ("🐉 召喚龍（遠古聖龍）" if br == "dragon" else ("☄️ 流星雨（星殞轟炸）" if br == "meteor" else "👑 尚未覺醒奧義（點滿分支解鎖）"))
+	var br_lbl := Label.new()
+	br_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	br_lbl.add_theme_font_size_override("font_size", 17)
+	br_lbl.add_theme_color_override("font_color", Color("#7dd3fc"))
+	br_lbl.text = "當前聖劍流派：" + br_txt
+	target_vb.add_child(br_lbl)
 
-	match lobby_tab:
-		"talents": _populate_talents_tab()
-		"equip": _populate_equip_tab()
-		"gadgets": _populate_gadgets_tab()
-		"units": _populate_units_tab()
-		"machine": _populate_machine_tab()
-
-func _populate_talents_tab() -> void:
 	var respec_btn := Button.new()
 	respec_btn.text = "♻️ 免費洗點（全額退還星運代幣）"
 	respec_btn.custom_minimum_size = Vector2(0, 44)
 	ArcadeTheme.style_button(respec_btn, "cyan")
 	respec_btn.pressed.connect(func(): SaveManager.respec_hero_talents())
-	lobby_content.add_child(respec_btn)
+	target_vb.add_child(respec_btn)
 
 	var sections := [
 		["核心領主", Color("#e6b84c"), "hero_lord", ["root"]],
@@ -354,11 +1365,11 @@ func _populate_talents_tab() -> void:
 			btn.add_theme_font_size_override("font_size", 15)
 			if cur_lv >= max_lv:
 				if bool(n.get("capstone", false)):
-					var br := str(n.get("branch", ""))
-					var active := SaveManager.get_active_hero_branch() == br
+					var b_id := str(n.get("branch", ""))
+					var active := SaveManager.get_active_hero_branch() == b_id
 					btn.text = "✅ 已裝備" if active else "⚡ 切換奧義"
 					ArcadeTheme.style_button(btn, "emerald" if active else "gold")
-					btn.pressed.connect(func(): SaveManager.meta["active_hero_branch"] = br; AudioManager.play_sfx("summon"); SaveManager.save_meta())
+					btn.pressed.connect(func(): SaveManager.meta["active_hero_branch"] = b_id; AudioManager.play_sfx("summon"); SaveManager.save_meta())
 				else:
 					btn.text = "★ MAX"
 					btn.disabled = true
@@ -372,98 +1383,14 @@ func _populate_talents_tab() -> void:
 			row.add_child(btn)
 			vb.add_child(row)
 		card.add_child(vb)
-		lobby_content.add_child(card)
+		target_vb.add_child(card)
 
-func _populate_equip_tab() -> void:
-	var forge_row := HBoxContainer.new()
-	forge_row.add_theme_constant_override("separation", 8)
-	var f1 := Button.new()
-	f1.text = "⚒️ 鍛造 1 件 (🎟️15)"
-	f1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	f1.custom_minimum_size = Vector2(0, 52)
-	ArcadeTheme.style_button(f1, "cyan")
-	f1.pressed.connect(func(): SaveManager.forge_chest(1))
-	var f3 := Button.new()
-	f3.text = "⚒️ 三連鍛造 (🎟️40)"
-	f3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	f3.custom_minimum_size = Vector2(0, 52)
-	ArcadeTheme.style_button(f3, "gold")
-	f3.pressed.connect(func(): SaveManager.forge_chest(3))
-	forge_row.add_child(f1); forge_row.add_child(f3)
-	lobby_content.add_child(forge_row)
-
-	# Evolution Recipes Panel
-	var evo_panel := PanelContainer.new()
-	evo_panel.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#1d1033e8"), Color("#e6b84c"), 12, 2, 8))
-	var evo_vb := VBoxContainer.new()
-	evo_vb.add_theme_constant_override("separation", 6)
-	var evo_t := Label.new()
-	evo_t.text = "✨ T5 神話超進化鍛造配方（需兩件 T2+）"
-	evo_t.add_theme_color_override("font_color", Color("#fce181"))
-	evo_vb.add_child(evo_t)
-	for rec in GameData.equip_evolutions:
-		var res_def: Dictionary = GameData.equipment.get(rec["result"], {})
-		var n0: String = str(GameData.equipment.get(rec["need"][0], {}).get("name", rec["need"][0]))
-		var n1: String = str(GameData.equipment.get(rec["need"][1], {}).get("name", rec["need"][1]))
-		var eb := Button.new()
-		eb.text = "⚡ %s = %s + %s" % [str(res_def.get("name", rec["result"])), n0, n1]
-		eb.custom_minimum_size = Vector2(0, 44)
-		eb.add_theme_font_size_override("font_size", 15)
-		ArcadeTheme.style_button(eb, "violet")
-		var rid := str(rec["id"])
-		eb.pressed.connect(func(): SaveManager.evolve_equipment(rid))
-		evo_vb.add_child(eb)
-	evo_panel.add_child(evo_vb)
-	lobby_content.add_child(evo_panel)
-
-	var tier_cols := { 1: Color("#94a3b8"), 2: Color("#38bdf8"), 3: Color("#c084fc"), 4: Color("#f59e0b"), 5: Color("#fb7185") }
-	var counts := {}
-	for it in SaveManager.meta["equip_bag"]:
-		var key := "%s|%d" % [it["def_id"], int(it["tier"])]
-		counts[key] = int(counts.get(key, 0)) + 1
-
-	for it in SaveManager.meta["equip_bag"]:
-		var def: Dictionary = GameData.equipment.get(it["def_id"], {})
-		var slot: String = str(def.get("slot", "weapon"))
-		var tier: int = int(it["tier"])
-		var is_eq: bool = (SaveManager.meta["equipped"].get(slot) == int(it["uid"]))
-		var icard := PanelContainer.new()
-		icard.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0e1a36e8"), tier_cols.get(tier, Color("#cfa348")), 10, 2, 8))
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		var lbl := Label.new()
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = "%s [T%d]\n部位：%s %s" % [str(def.get("name", it["def_id"])), tier, slot.to_upper(), "✅ 穿戴中" if is_eq else ""]
-		lbl.add_theme_font_size_override("font_size", 16)
-		lbl.add_theme_color_override("font_color", tier_cols.get(tier, Color.WHITE))
-		row.add_child(lbl)
-
-		var eq_btn := Button.new()
-		eq_btn.text = "卸下" if is_eq else "裝備"
-		eq_btn.custom_minimum_size = Vector2(78, 46)
-		ArcadeTheme.style_button(eq_btn, "crimson" if is_eq else "emerald")
-		var uid := int(it["uid"])
-		eq_btn.pressed.connect(func(): SaveManager.toggle_equip_item(uid))
-		row.add_child(eq_btn)
-
-		var key := "%s|%d" % [it["def_id"], tier]
-		if int(counts.get(key, 0)) >= 2 and tier < 4:
-			var mg_btn := Button.new()
-			mg_btn.text = "合成T%d" % (tier + 1)
-			mg_btn.custom_minimum_size = Vector2(92, 46)
-			ArcadeTheme.style_button(mg_btn, "gold")
-			var did := str(it["def_id"])
-			mg_btn.pressed.connect(func(): SaveManager.merge_same_equipment(did, tier))
-			row.add_child(mg_btn)
-		icard.add_child(row)
-		lobby_content.add_child(icard)
-
-func _populate_gadgets_tab() -> void:
+func _populate_gadgets_tab(target_vb: VBoxContainer) -> void:
 	var eq_list: Array = SaveManager.meta.get("equipped_gadgets", [])
 	var info := Label.new()
-	info.text = "🔮 戰術魔導具配置（已攜帶 %d / 5）" % eq_list.size()
+	info.text = "🔮 戰術魔導具配置（已攜帶 %d / 5，同步顯示於主頁技能列）" % eq_list.size()
 	info.add_theme_color_override("font_color", Color("#fce181"))
-	lobby_content.add_child(info)
+	target_vb.add_child(info)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -526,9 +1453,9 @@ func _populate_gadgets_tab() -> void:
 		vb.add_child(btn_row)
 		card.add_child(vb)
 		grid.add_child(card)
-	lobby_content.add_child(grid)
+	target_vb.add_child(grid)
 
-func _populate_units_tab() -> void:
+func _populate_units_tab(target_vb: VBoxContainer) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -583,9 +1510,9 @@ func _populate_units_tab() -> void:
 		vb.add_child(btn)
 		card.add_child(vb)
 		grid.add_child(card)
-	lobby_content.add_child(grid)
+	target_vb.add_child(grid)
 
-func _populate_machine_tab() -> void:
+func _populate_machine_tab(target_vb: VBoxContainer) -> void:
 	var items := [
 		["coin_gen", "🪙 產幣機芯", "戰鬥每秒自動產幣 +0.22", 14, 16, 5],
 		["castle_hp", "🏰 要塞城牆", "我方主城最大生命 +12", 12, 14, 5],
@@ -624,10 +1551,11 @@ func _populate_machine_tab() -> void:
 		btn.pressed.connect(func(): SaveManager.upgrade_machine(mid, c_base, c_step, max_lv))
 		row.add_child(btn)
 		card.add_child(row)
-		lobby_content.add_child(card)
+		target_vb.add_child(card)
 
 func _launch_run(mode: String) -> void:
-	run_mgr.start_new_run(mode)
+	var start_st := int(SaveManager.meta.get("selected_stage", 1)) if mode == "standard" else 1
+	run_mgr.start_new_run(mode, start_st)
 	AudioManager.play_sfx("summon")
 	_switch_screen("map")
 
