@@ -25,6 +25,17 @@ func _ready() -> void:
 	await get_tree().process_frame
 	print("hud_label:", main.hud_label.text)
 
+	# Verify Hero Commander live ATB normal attack triggers and damages enemy 0
+	var hp_before: int = int(main.engine.enemies[0]["hp"])
+	main.engine.hero_atb = 99.0
+	main.engine._process(0.1)
+	await get_tree().process_frame
+	print("hero normal attack dmg check:", hp_before, "->", main.engine.enemies[0]["hp"])
+	if int(main.engine.enemies[0]["hp"]) >= hp_before:
+		push_error("REGRESSION: Hero Commander normal attack did not deal damage!")
+		get_tree().quit(1)
+		return
+
 	# Simulate real Wave 1 + Wave 2 kills through _process() to verify NO victory freeze loop!
 	for en in main.engine.enemies:
 		en["hp"] = 0

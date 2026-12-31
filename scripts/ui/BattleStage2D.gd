@@ -123,6 +123,20 @@ func _on_action_fx(fx: Dictionary) -> void:
 		"summon":
 			var key := "a_%d" % int(fx.get("uid", 0))
 			summon_timers[key] = 1.0
+		"hero_attack":
+			lunge_timers["hero"] = 1.0
+			var br: String = str(fx.get("branch", "base"))
+			var ti := int(fx.get("target_idx", 0))
+			var from_p := Vector2(maxf(320.0, size.x) * 0.12, maxf(200.0, size.y) * 0.63)
+			var to_p := (_enemy_pos(ti, engine.enemies[ti]) if ti >= 0 and ti < engine.enemies.size() else Vector2(size.x * 0.75, size.y * 0.62)) + Vector2(0, -28)
+			var hcol := Color("#f97316") if br == "dragon" else (Color("#c084fc") if br == "meteor" else Color("#fde047"))
+			var hkind := "fireball" if br in ["dragon", "meteor"] else "sword_wave"
+			projectiles.append({ "from": from_p, "to": to_p, "t": 0.0, "dur": 0.25, "col": hcol, "kind": hkind })
+			if br == "meteor":
+				for oi: int in range(engine.enemies.size()):
+					if oi != ti and int(engine.enemies[oi]["hp"]) > 0:
+						projectiles.append({ "from": from_p, "to": _enemy_pos(oi, engine.enemies[oi]) + Vector2(0, -28), "t": 0.0, "dur": 0.27, "col": hcol, "kind": "fireball" })
+						break
 		"ally_attack":
 			var uid := int(fx.get("uid", 0))
 			var unit_id := str(fx.get("unit_id", ""))
@@ -172,14 +186,22 @@ func _draw() -> void:
 	if w <= 10.0 or h <= 10.0:
 		return
 
-	# 1. Hero Lord Chibi Sprite standing guard on the left castle ramparts
+	# 1. Hero Lord Chibi Sprite standing guard on the left castle ramparts + Live Normal Attack ATB
 	var hero_tex := ArcadeTheme.get_sprite("hero_lord")
 	if hero_tex != null:
-		var hero_base := Vector2(w * 0.095, h * 0.70)
+		var h_lt := float(lunge_timers.get("hero", 0.0))
+		var h_lunge := sin(h_lt * PI) * 26.0
+		var hero_base := Vector2(w * 0.095 + h_lunge, h * 0.70)
 		var bob := sin(elapsed * 4.2) * 2.5
-		_draw_shadow(hero_base, 24.0)
-		var hsz := 68.0
+		_draw_shadow(hero_base, 25.0)
+		var hsz := 72.0
 		draw_texture_rect(hero_tex, Rect2(hero_base.x - hsz * 0.5, hero_base.y - hsz + bob, hsz, hsz), false)
+		var hfont := ArcadeTheme.get_font()
+		var hbw := 48.0
+		var hbx := hero_base.x - hbw * 0.5
+		var hby := hero_base.y - hsz - 8.0 + bob * 0.4
+		draw_string(hfont, Vector2(hbx, hby - 4.0), "👑主人", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#fde047"))
+		_draw_mini_bar(hbx, hby, hbw, 4.5, float(engine.hero_atb) / 100.0, Color("#facc15"))
 
 	# 2. Draw Ally Pixel Sprites (sorted by Y for clean 2.5D depth)
 	var ally_draw_list: Array = []
@@ -284,7 +306,11 @@ func _draw() -> void:
 		var cur := f_pos.lerp(t_pos, p)
 		cur.y -= sin(p * PI) * 24.0
 		var col: Color = pr["col"]
-		if str(pr["kind"]) == "fireball":
+		var pkind: String = str(pr["kind"])
+		if pkind == "sword_wave":
+			draw_arc(cur, 18.0, -1.05, 1.05, 14, Color(col.r, col.g, col.b, 0.95), 6.0)
+			draw_arc(cur + Vector2(3.0, 0.0), 15.0, -0.9, 0.9, 12, Color("#fffbeb"), 2.5)
+		elif pkind == "fireball":
 			draw_circle(cur, 9.0, Color(col.r, col.g, col.b, 0.45))
 			draw_circle(cur, 5.5, col)
 			draw_circle(cur, 2.8, Color("#fffbeb"))

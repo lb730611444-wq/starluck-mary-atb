@@ -33,6 +33,7 @@ var coin_frac: float = 0.0
 var coin_per_sec: float = 1.6
 var poison_timer: float = 0.0
 
+var hero_atb: float = 0.0
 var master_atb: float = 0.0
 var equip_bonuses: Dictionary = {}
 
@@ -77,6 +78,7 @@ func start_battle(
 
 	fever = 0
 	coin_frac = 0.0
+	hero_atb = 35.0
 	master_atb = 0.0
 	coin_per_sec = float(GameData.config.get("base_coin_per_sec", 1.6)) + float(mach.get("coin_gen", 0)) * 0.22 + float(equip_bonuses.get("coin_per_sec", 0.0))
 	army_cap = 5 + int(mach.get("army_cap", 0))
@@ -187,6 +189,15 @@ func _process(delta: float) -> void:
 				dirty = true
 
 	var spd_bonus := 1.0 + float(equip_bonuses.get("ally_spd_pct", 0)) / 100.0
+
+	# Hero Commander Live Normal Attack ATB
+	if not _all_enemies_dead():
+		hero_atb += 44.0 * spd_bonus * dt
+		if hero_atb >= 100.0:
+			hero_atb -= 100.0
+			_execute_hero_normal_attack()
+			dirty = true
+
 	for u in army.duplicate():
 		if u["hp"] <= 0:
 			continue
@@ -223,6 +234,37 @@ func _process(delta: float) -> void:
 
 	if dirty:
 		emit_signal("state_changed")
+
+func _execute_hero_normal_attack() -> void:
+	if _all_enemies_dead():
+		return
+	var ht: Dictionary = SaveManager.meta.get("hero_talents", {})
+	var root_lv: int = maxi(1, int(ht.get("root", 1)))
+	var base_dmg: int = 7 + root_lv * 2 + int(equip_bonuses.get("ally_atk", 0))
+	var ti := get_alive_target_idx(false)
+
+	match hero_branch:
+		"sword":
+			var dmg := base_dmg + int(ht.get("sword_1", 0)) * 2
+			emit_signal("action_fx", { "type": "hero_attack", "branch": "sword", "target_idx": ti })
+			_damage_enemy(ti, dmg)
+		"dragon":
+			var dmg := base_dmg + int(ht.get("dragon_1", 0))
+			emit_signal("action_fx", { "type": "hero_attack", "branch": "dragon", "target_idx": ti })
+			_damage_enemy(ti, dmg)
+			if not army.is_empty() and bool(army[0]["has_ult"]):
+				army[0]["ult"] = minf(100.0, float(army[0]["ult"]) + 8.0)
+		"meteor":
+			var splash_dmg := maxi(4, int(round(float(base_dmg) * 0.72)))
+			emit_signal("action_fx", { "type": "hero_attack", "branch": "meteor", "target_idx": ti })
+			var hit_cnt := 0
+			for i: int in range(enemies.size()):
+				if enemies[i]["hp"] > 0 and hit_cnt < 2:
+					_damage_enemy(i, splash_dmg)
+					hit_cnt += 1
+		_:
+			emit_signal("action_fx", { "type": "hero_attack", "branch": "base", "target_idx": ti })
+			_damage_enemy(ti, base_dmg)
 
 func _trigger_master_evo_skills(skills: Array) -> void:
 	for sk in skills:
