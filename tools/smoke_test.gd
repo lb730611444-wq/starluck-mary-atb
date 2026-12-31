@@ -15,8 +15,19 @@ func _ready() -> void:
 
 	main.engine.battle_ended.connect(func(_v): battle_end_count += 1)
 
-	print("=== 1. 5-TAB LOBBY & NEW UI COVERAGE ===")
+	print("=== 1. LOBBY TUTORIAL (STEPS 1-3) & 5-TAB UI COVERAGE ===")
 	print("lobby_header:", main.lobby_header_lbl.text)
+	if not main.tutorial_overlay.visible:
+		push_error("REGRESSION: Lobby tutorial did not auto-start on fresh save!")
+		get_tree().quit(1)
+		return
+	for _t: int in range(3):
+		main.tutorial_overlay._on_next()
+		await get_tree().process_frame
+	if main.tutorial_overlay.visible or not bool(SaveManager.meta.get("tutorial_lobby_done", false)):
+		push_error("REGRESSION: Lobby tutorial did not complete cleanly!")
+		get_tree().quit(1)
+		return
 	for tab in ["stage", "equip", "camp", "talents", "dungeon", "stage"]:
 		main.lobby_tab = tab
 		main._refresh_lobby()
@@ -40,13 +51,35 @@ func _ready() -> void:
 			main._refresh_lobby()
 			await get_tree().process_frame
 
-	print("=== 2. MAP & BATTLE 1 + 3-STAR CHEST + SWEEP ===")
+	print("=== 2. MAP & BATTLE 1 + BATTLE TUTORIAL (STEPS 4-6) + FINGERTIP BUTTON CHECK ===")
 	main._launch_run("standard")
 	await get_tree().process_frame
 	main._enter_map_node("battle")
 	await get_tree().process_frame
 	await get_tree().process_frame
 	print("hud_label:", main.hud_label.text)
+	print("battle tutorial active:", main.tutorial_overlay.visible, " paused:", main.engine.paused)
+	if not main.tutorial_overlay.visible or not main.engine.paused:
+		push_error("REGRESSION: Battle tutorial did not auto-pause combat on first battle!")
+		get_tree().quit(1)
+		return
+	for _bt: int in range(3):
+		main.tutorial_overlay._on_next()
+		await get_tree().process_frame
+	if main.tutorial_overlay.visible or main.engine.paused:
+		push_error("REGRESSION: Battle tutorial did not unpause combat after finishing!")
+		get_tree().quit(1)
+		return
+	print("spin_btn size:", main.spin_btn.size, " gadget count:", main.gadget_buttons.size())
+	if main.spin_btn.custom_minimum_size.y < 110.0:
+		push_error("REGRESSION: Spin button too small for fingertip!")
+		get_tree().quit(1)
+		return
+	for gb in main.gadget_buttons.values():
+		if gb.custom_minimum_size.y < 80.0:
+			push_error("REGRESSION: Battle gadget button too small for fingertip!")
+			get_tree().quit(1)
+			return
 
 	# Verify Hero Commander live ATB normal attack triggers and damages enemy 0
 	var hp_before: int = int(main.engine.enemies[0]["hp"])

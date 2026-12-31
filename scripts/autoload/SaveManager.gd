@@ -29,6 +29,8 @@ func default_meta() -> Dictionary:
 		"stage_chests_claimed": {},
 		"sweep_left": 6,
 		"sweep_date": "",
+		"tutorial_lobby_done": false,
+		"tutorial_battle_done": false,
 		"unit_levels": { "shield_guard": 1, "paladin": 1, "archer": 1, "assassin": 1, "pyro_mage": 1, "cleric": 1, "venom_ranger": 1, "dragon_rider": 1 },
 		"unlocked_units": { "shield_guard": true, "paladin": true, "archer": true, "assassin": true, "pyro_mage": true, "cleric": true, "venom_ranger": true, "dragon_rider": false },
 		"unlocked_gadgets": { "step_fwd": true, "step_back": true, "hi_lo": true, "echo_copy": true, "emp_defuse": true, "time_freeze": false, "wheel_shuffle": false, "hero_lock": false },
