@@ -396,7 +396,7 @@ func _build_lobby_shell() -> void:
 	ArcadeTheme.style_button(gift_btn, "gold")
 	gift_btn.pressed.connect(func():
 		SaveManager.meta["tokens"] = int(SaveManager.meta["tokens"]) + 200
-		var xp_r := SaveManager.add_hero_xp(65)
+		var xp_r := SaveManager.add_hero_xp(120)
 		status_toast = "🎁 測試補給 +200幣 · +%d XP%s" % [int(xp_r["xp"]), (" · 升級 Lv.%d！" % int(xp_r["level"])) if int(xp_r["levels_gained"]) > 0 else ""]
 		AudioManager.play_sfx("coin")
 		_refresh_lobby()
@@ -669,15 +669,40 @@ func _render_stage_home_tab() -> void:
 	vb.add_theme_constant_override("separation", 8)
 	wrap.add_child(vb)
 
-	# 1. Stage Title Ribbon + Left/Right Selector + Difficulty Switcher
+	# 1. Central Animated Campfire Stage (Upper Visual Showcase)
+	var stage_box := Control.new()
+	stage_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage_box.custom_minimum_size = Vector2(0, 210)
+
+	var camp_stage := LobbyHeroStage.new()
+	camp_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	camp_stage.configure("campfire", _has_mythic_equipped(), SaveManager.get_active_hero_branch())
+	stage_box.add_child(camp_stage)
+
+	if not status_toast.is_empty():
+		var toast_panel := PanelContainer.new()
+		toast_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		toast_panel.offset_top = -48
+		toast_panel.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1428e8"), Color("#fbbf24"), 10, 2, 6))
+		var tlbl := Label.new()
+		tlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tlbl.add_theme_font_size_override("font_size", 16)
+		tlbl.add_theme_color_override("font_color", Color("#fef08a"))
+		tlbl.text = status_toast
+		toast_panel.add_child(tlbl)
+		stage_box.add_child(toast_panel)
+	vb.add_child(stage_box)
+
+	# 2. Stage Selector Ribbon (Moved Downward into Comfortable Single-Thumb Zone!)
 	var ribbon := PanelContainer.new()
-	ribbon.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1322d8"), Color("#d4a84b"), 12, 2, 8))
+	ribbon.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1322e4"), Color("#d4a84b"), 12, 2, 8))
 	var rhb := HBoxContainer.new()
 	rhb.add_theme_constant_override("separation", 8)
 
 	var prev_btn := Button.new()
 	prev_btn.text = "◀"
-	prev_btn.custom_minimum_size = Vector2(68, 64)
+	prev_btn.custom_minimum_size = Vector2(72, 68)
 	prev_btn.add_theme_font_size_override("font_size", 24)
 	prev_btn.disabled = sel_st <= 1
 	ArcadeTheme.style_button(prev_btn, "cyan")
@@ -693,9 +718,9 @@ func _render_stage_home_tab() -> void:
 	title_vb.add_theme_constant_override("separation", 4)
 	var st_lbl := Label.new()
 	st_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	st_lbl.add_theme_font_size_override("font_size", 22)
+	st_lbl.add_theme_font_size_override("font_size", 21)
 	st_lbl.add_theme_color_override("font_color", Color("#fef3c7"))
-	st_lbl.text = "[%s] 第 %d 關 · %s" % [diff_tag, sel_st, str(STAGE_NAMES.get(sel_st, "星運前線"))]
+	st_lbl.text = "[%s] 第 %d 章 · %s (10小關)" % [diff_tag, sel_st, str(STAGE_NAMES.get(sel_st, "星運前線"))]
 	title_vb.add_child(st_lbl)
 
 	var star_row := HBoxContainer.new()
@@ -725,7 +750,7 @@ func _render_stage_home_tab() -> void:
 
 	var next_btn := Button.new()
 	next_btn.text = "▶"
-	next_btn.custom_minimum_size = Vector2(68, 64)
+	next_btn.custom_minimum_size = Vector2(72, 68)
 	next_btn.add_theme_font_size_override("font_size", 24)
 	next_btn.disabled = sel_st >= max_st
 	ArcadeTheme.style_button(next_btn, "cyan")
@@ -737,31 +762,6 @@ func _render_stage_home_tab() -> void:
 	rhb.add_child(next_btn)
 	ribbon.add_child(rhb)
 	vb.add_child(ribbon)
-
-	# 2. Central Animated Campfire Stage (Hero + Campfire + Embers + Goblin Merchant)
-	var stage_box := Control.new()
-	stage_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stage_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage_box.custom_minimum_size = Vector2(0, 230)
-
-	var camp_stage := LobbyHeroStage.new()
-	camp_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
-	camp_stage.configure("campfire", _has_mythic_equipped(), SaveManager.get_active_hero_branch())
-	stage_box.add_child(camp_stage)
-
-	if not status_toast.is_empty():
-		var toast_panel := PanelContainer.new()
-		toast_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		toast_panel.offset_top = -48
-		toast_panel.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1428e8"), Color("#fbbf24"), 10, 2, 6))
-		var tlbl := Label.new()
-		tlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tlbl.add_theme_font_size_override("font_size", 16)
-		tlbl.add_theme_color_override("font_color", Color("#fef08a"))
-		tlbl.text = status_toast
-		toast_panel.add_child(tlbl)
-		stage_box.add_child(toast_panel)
-	vb.add_child(stage_box)
 
 	# 3. 3-Star Milestone Reward Chests Ribbon
 	var chest_panel := PanelContainer.new()
@@ -790,13 +790,13 @@ func _render_stage_home_tab() -> void:
 		cbtn.pressed.connect(func():
 			if can_claim:
 				var got := SaveManager.claim_stage_chest(sel_st, req)
-				status_toast = "🎁 領取第 %d 關 %d★ 寶箱：+%d 星運代幣！" % [sel_st, req, got]
+				status_toast = "🎁 領取第 %d 章 %d★ 寶箱：+%d 星運代幣！" % [sel_st, req, got]
 				_refresh_lobby()
 			elif claimed:
-				status_toast = "✅ 第 %d 關 %d★ 寶箱已領取完畢！" % [sel_st, req]
+				status_toast = "✅ 第 %d 章 %d★ 寶箱已領取完畢！" % [sel_st, req]
 				_refresh_lobby()
 			else:
-				status_toast = "🔒 需於第 %d 關達成 %s 才可開啟（獎勵 +%d 幣）" % [sel_st, desc_txt, rew]
+				status_toast = "🔒 需通關第 %d 章 10 小關並達成 %s 才可開啟（獎勵 +%d 幣）" % [sel_st, desc_txt, rew]
 				AudioManager.play_sfx("tick")
 				_refresh_lobby()
 		)
@@ -836,8 +836,8 @@ func _render_stage_home_tab() -> void:
 	play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	play_btn.size_flags_stretch_ratio = 1.6
 	play_btn.custom_minimum_size = Vector2(0, 92)
-	play_btn.add_theme_font_size_override("font_size", 26)
-	play_btn.text = "⚔️ 開始闖關 (F%d)" % sel_st
+	play_btn.add_theme_font_size_override("font_size", 24)
+	play_btn.text = "⚔️ 開始闖關 (第%d章·10關)" % sel_st
 	ArcadeTheme.style_button(play_btn, "yellow_cta")
 	play_btn.pressed.connect(func(): _launch_run("standard"))
 	cta_row.add_child(play_btn)
@@ -1505,7 +1505,7 @@ func _render_dungeon_tab() -> void:
 	var best_end := int(SaveManager.meta.get("best_endless_floor", 0))
 	vb.add_child(_make_dungeon_card(
 		"boss_citadel", Color("#a855f7"), "♾️ 無盡星塔（極限爬層）",
-		"歷史最高紀錄：第 %d 層\n・無樓層上限，敵軍隨層數指數進化\n・每 6 層鎮守無盡霸主，擊破必掉精良主人裝備\n・每多推進 1 層額外結算 +10 星運代幣" % best_end,
+		"歷史最高紀錄：第 %d 層\n・無樓層上限，敵軍隨層數指數進化\n・每 10 層鎮守無盡霸主（每 5 層菁英），擊破必掉精良裝備\n・每多推進 1 層額外結算 +10 星運代幣" % best_end,
 		"♾️ 進入無盡爬塔", "violet", func(): _launch_run("endless")
 	))
 
@@ -1515,7 +1515,7 @@ func _render_dungeon_tab() -> void:
 	var dbest := int(SaveManager.meta.get("daily_best", {}).get(dkey, 0))
 	vb.add_child(_make_dungeon_card(
 		"lucky_train", Color("#10b981"), "📅 每日星運挑戰（%s）" % dkey,
-		"今日最高積分：%d 分\n・全服同日固定隨機種子，考驗輪盤與魔導具營運\n・固定 6 層完整遠征，通關贈送豐厚代幣與裝備\n・可重複挑戰刷新當日最佳成績" % dbest,
+		"今日最高積分：%d 分\n・全服同日固定隨機種子，考驗輪盤與魔導具營運\n・固定 10 小關完整遠征，通關贈送豐厚代幣與裝備\n・可重複挑戰刷新當日最佳成績" % dbest,
 		"📅 開始每日挑戰", "emerald", func(): _launch_run("daily")
 	))
 
@@ -1563,16 +1563,34 @@ func _make_dungeon_card(art_key: String, accent: Color, title_txt: String, desc_
 # ==============================================================================
 func _get_talent_desc(nid: String) -> String:
 	match nid:
-		"root": return "強化領主本體：主角普攻與奧義威力大幅成長（每級 +22% 奧義倍率）"
-		"sword_1": return "劍聖星脈 I：連續劍斬擊次數 +1，主角普攻劍氣傷害 +2"
-		"sword_2": return "劍聖星脈 II：連續劍每斬基礎威力 +3，加速壓垮高防目標"
-		"sword_ult": return "終極奧義【⚔️ 連續劍】：發動高速破甲連斬，擊殺追加連擊與金幣，全軍 ATB +30%！"
-		"dragon_1": return "龍騎星脈 I：遠古聖龍生命 +15%，輪盤停中主角奧義格機率提升"
-		"dragon_2": return "龍騎星脈 II：遠古聖龍吐息攻擊力大幅強化，稱霸前排戰線"
-		"dragon_ult": return "終極奧義【🐉 召喚龍】：召喚三星遠古聖龍降臨前排，自帶護盾與 70% 集氣！"
-		"meteor_1": return "星詠星脈 I：流星雨轟炸波數 +1，大範圍壓制敵軍陣線"
-		"meteor_2": return "星詠星脈 II：每顆隕星範圍傷害強化，瞬間清場"
-		"meteor_ult": return "終極奧義【☄️ 流星雨】：召喚多波星殞轟炸全場敵軍並附加灼燒爆發！"
+		"root": return "星盤核心【領主覺醒】：主角普攻與奧義威力大幅成長（每級 +22% 奧義倍率）"
+		"core_atk": return "核心星環【戰意鼓舞】：全軍攻擊力永久 +1／級，奠定前線火力優勢"
+		"core_hp": return "核心星環【鋼鐵壁壘】：我方主城最大生命永久 +18／級，提高容錯率"
+		"core_spd": return "核心星環【迅捷號令】：全軍攻擊速度與 ATB 充能 +5%／級"
+		"core_ult": return "核心星環【星辰蓄能】：高階兵種與主角集氣速度 +10%／級"
+		"core_eco": return "核心星環【黃金祝禱】：戰鬥中每秒自動產幣 +0.12／級，轉盤更順暢"
+		"core_luck": return "核心星環【星運眷顧】：戰後代幣與主角經驗收益 +12%／級"
+
+		"sword_1": return "劍聖內環【銳刃劍氣】：連續劍斬擊次數 +1／級，主角普攻劍氣傷害強化"
+		"sword_2": return "劍聖中環【破甲連斬】：連續劍每斬基礎威力 +3／級，強力貫穿敵軍護盾"
+		"sword_2b": return "劍聖中環【疾風劍意】：全軍攻速 +4%／級，加速前排進攻節奏"
+		"sword_2c": return "劍聖外環【嗜血劍鋒】：連續劍發動時額外回復主城血量與金幣（每級強化）"
+		"sword_3": return "劍聖外環【劍聖極意】：連續劍斬擊次數 +1／級並大幅提升終結一閃爆發！"
+		"sword_ult": return "終極大星【⚔️ 連續劍】：主角瞬步穿梭敵陣發動多段殘影連斬與終結十字斬，擊殺追加連擊與金幣，全軍 ATB +30%！"
+
+		"dragon_1": return "龍騎內環【龍血共鳴】：遠古聖龍生命 +15%／級，並提升輪盤停中主角奧義格權重"
+		"dragon_2": return "龍騎中環【龍焰吐息】：遠古聖龍攻擊力與灼燒吐息威力大幅強化"
+		"dragon_2b": return "龍騎中環【龍鱗神盾】：全軍最大生命永久 +7%／級，強化聖龍與我軍坦度"
+		"dragon_2c": return "龍騎外環【龍威震懾】：召喚聖龍降臨瞬間震飛全場敵軍並削弱敵軍 ATB！"
+		"dragon_3": return "龍騎外環【古龍霸體】：召喚聖龍獲得雙倍護盾與更高起始集氣，進場即吐息！"
+		"dragon_ult": return "終極大星【🐉 召喚龍】：召喚三星遠古聖龍降臨前排，自帶護盾與 70%+ 集氣橫掃戰場！"
+
+		"meteor_1": return "星詠內環【星輝聚能】：流星雨轟炸波數 +1／級，持續覆蓋壓制敵軍陣線"
+		"meteor_2": return "星詠中環【天星轟擊】：每顆隕星範圍傷害強化，迅速清理海怪群"
+		"meteor_2b": return "星詠中環【星隕餘燼】：流星雨附加額外灼毒效果，持續燒蝕頭目血量"
+		"meteor_2c": return "星詠外環【重力坍縮】：流星雨衝擊使敵軍 ATB 倒退並減緩推進速度！"
+		"meteor_3": return "星詠外環【超新星爆發】：流星雨終局追加毀滅性超新星全場震爆！"
+		"meteor_ult": return "終極大星【☄️ 流星雨】：召喚多波星殞轟炸全場敵軍並附加灼燒與重力壓制！"
 		_: return "點亮星辰以喚醒主角隱藏力量"
 
 func _populate_talents_tab(target_vb: VBoxContainer) -> void:
@@ -1585,7 +1603,7 @@ func _populate_talents_tab(target_vb: VBoxContainer) -> void:
 	br_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	br_lbl.add_theme_font_size_override("font_size", 17)
 	br_lbl.add_theme_color_override("font_color", Color("#fde047"))
-	br_lbl.text = "✨ 星盤流派：" + br_txt
+	br_lbl.text = "✨ 25格星盤 · " + br_txt
 	hdr_row.add_child(br_lbl)
 
 	var respec_btn := Button.new()
@@ -1597,9 +1615,9 @@ func _populate_talents_tab(target_vb: VBoxContainer) -> void:
 	hdr_row.add_child(respec_btn)
 	target_vb.add_child(hdr_row)
 
-	# Interactive 2D Constellation Star Chart Canvas
+	# Interactive 25-Node Radial Astrolabe Star Chart Canvas (Nioh-2 Inspired)
 	var chart_frame := PanelContainer.new()
-	chart_frame.custom_minimum_size = Vector2(0, 440)
+	chart_frame.custom_minimum_size = Vector2(0, 470)
 	chart_frame.clip_contents = true
 	chart_frame.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#070b1e"), Color("#cfa348"), 14, 3, 2))
 	var chart := StarChartControl.new()
@@ -1613,6 +1631,50 @@ func _populate_talents_tab(target_vb: VBoxContainer) -> void:
 	)
 	chart_frame.add_child(chart)
 	target_vb.add_child(chart_frame)
+
+	# Fingertip Zoom & Pan Toolbar for 25-Node Astrolabe
+	var z_row := HBoxContainer.new()
+	z_row.add_theme_constant_override("separation", 8)
+	var z_hint := Label.new()
+	z_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	z_hint.add_theme_font_size_override("font_size", 14)
+	z_hint.add_theme_color_override("font_color", Color("#94a3b8"))
+	z_hint.text = "👆 點擊星辰查看／放大後可拖曳滑動星盤"
+	z_row.add_child(z_hint)
+
+	var zin := Button.new()
+	zin.text = "🔍放大"
+	zin.custom_minimum_size = Vector2(98, 52)
+	zin.add_theme_font_size_override("font_size", 16)
+	ArcadeTheme.style_button(zin, "cyan")
+	zin.pressed.connect(func():
+		AudioManager.play_sfx("tick")
+		chart.set_zoom(chart.zoom_scale + 0.25)
+	)
+	z_row.add_child(zin)
+
+	var zout := Button.new()
+	zout.text = "🔎縮小"
+	zout.custom_minimum_size = Vector2(98, 52)
+	zout.add_theme_font_size_override("font_size", 16)
+	ArcadeTheme.style_button(zout, "nav_idle")
+	zout.pressed.connect(func():
+		AudioManager.play_sfx("tick")
+		chart.set_zoom(chart.zoom_scale - 0.25)
+	)
+	z_row.add_child(zout)
+
+	var zrst := Button.new()
+	zrst.text = "🎯置中"
+	zrst.custom_minimum_size = Vector2(98, 52)
+	zrst.add_theme_font_size_override("font_size", 16)
+	ArcadeTheme.style_button(zrst, "gold")
+	zrst.pressed.connect(func():
+		AudioManager.play_sfx("tick")
+		chart.reset_view()
+	)
+	z_row.add_child(zrst)
+	target_vb.add_child(z_row)
 
 	# Selected Star Node Inspector Card
 	var nid: String = selected_star_id if GameData.hero_talents.has(selected_star_id) else "root"
@@ -1640,7 +1702,7 @@ func _populate_talents_tab(target_vb: VBoxContainer) -> void:
 	var tip_lbl := Label.new()
 	tip_lbl.add_theme_font_size_override("font_size", 14)
 	tip_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
-	tip_lbl.text = "點擊星盤星辰切換查看"
+	tip_lbl.text = "共 25 格星辰"
 	top_hb.add_child(tip_lbl)
 	ivb.add_child(top_hb)
 
@@ -1861,31 +1923,71 @@ func _launch_run(mode: String) -> void:
 	_switch_screen("map")
 
 # ==============================================================================
-# 2. TACTICAL EXPEDITION MAP SCREEN
+# 2. TACTICAL EXPEDITION MAP SCREEN (10 SUB-STAGES + LOWER THUMB-ZONE CARDS)
 # ==============================================================================
 func _render_map() -> void:
 	_clear_children(map_view)
 	var hdr_card := PanelContainer.new()
 	hdr_card.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c152ee8"), Color("#e6b84c"), 12, 2, 12))
+	var hdr_vb := VBoxContainer.new()
+	hdr_vb.add_theme_constant_override("separation", 8)
+
 	var hdr := Label.new()
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.add_theme_font_size_override("font_size", 22)
 	hdr.add_theme_color_override("font_color", Color("#fce181"))
-	hdr.text = "🗺️ 戰棋遠征路線  ·  第 %d%s 關\n🏰 主城 %d/%d   ·   🪙 %d 金幣" % [
-		run_mgr.floor_num,
-		("" if run_mgr.mode == "endless" else "/%d" % run_mgr.max_floors),
+	hdr.text = "🗺️ 戰棋遠征  ·  %s\n🏰 主城 %d/%d   ·   🪙 %d 金幣" % [
+		run_mgr.get_stage_label(),
 		run_mgr.castle_hp, run_mgr.castle_max_hp, run_mgr.gold
 	]
-	hdr_card.add_child(hdr)
+	hdr_vb.add_child(hdr)
+
+	# 10-Step Sub-Stage Progress Stepper (Visualizes 1..10 with Mid-Boss 5 & Boss 10)
+	if run_mgr.mode != "endless":
+		var step_row := HBoxContainer.new()
+		step_row.add_theme_constant_override("separation", 4)
+		for st: int in range(1, 11):
+			var pip := PanelContainer.new()
+			pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pip.custom_minimum_size = Vector2(0, 38)
+			var is_done := st < run_mgr.floor_num
+			var is_cur := st == run_mgr.floor_num
+			var bg_c := Color("#14532de8") if is_done else (Color("#78350ff5") if is_cur else Color("#111827d8"))
+			var bd_c := Color("#4ade80") if is_done else (Color("#fde047") if is_cur else (Color("#f87171") if st in [5, 10] else Color("#334155")))
+			pip.add_theme_stylebox_override("panel", ArcadeTheme.make_box(bg_c, bd_c, 6, 2 if is_cur else 1, 2))
+			var pl := Label.new()
+			pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			pl.add_theme_font_size_override("font_size", 13)
+			pl.add_theme_color_override("font_color", Color("#fef08a") if is_cur else (Color("#86efac") if is_done else Color("#cbd5e1")))
+			pl.text = "✅" if is_done else ("👑" if st == 10 else ("💀" if st == 5 else str(st)))
+			pip.add_child(pl)
+			step_row.add_child(pip)
+		hdr_vb.add_child(step_row)
+
+	hdr_card.add_child(hdr_vb)
 	map_view.add_child(hdr_card)
 
 	if not status_toast.is_empty():
 		var toast := Label.new()
 		toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		toast.add_theme_font_size_override("font_size", 17)
 		toast.add_theme_color_override("font_color", Color("#6ee7b7"))
 		toast.text = status_toast
 		map_view.add_child(toast)
 		status_toast = ""
+
+	# Expandable Spacer ABOVE node cards -> pushes all selectable stage cards into the lower thumb zone!
+	var top_spacer := Control.new()
+	top_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_view.add_child(top_spacer)
+
+	var hint_lbl := Label.new()
+	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_lbl.add_theme_font_size_override("font_size", 16)
+	hint_lbl.add_theme_color_override("font_color", Color("#93c5fd"))
+	hint_lbl.text = "👇 選擇下一站進軍路線（單手拇指操作區）"
+	map_view.add_child(hint_lbl)
 
 	for node in run_mgr.map_choices:
 		var ntype: String = str(node["type"])
@@ -1912,21 +2014,17 @@ func _render_map() -> void:
 
 		var go := Button.new()
 		go.text = "進軍 ▶"
-		go.custom_minimum_size = Vector2(126, 86)
-		go.add_theme_font_size_override("font_size", 20)
+		go.custom_minimum_size = Vector2(132, 90)
+		go.add_theme_font_size_override("font_size", 21)
 		ArcadeTheme.style_button(go, "crimson" if ntype in ["boss", "elite"] else ("emerald" if ntype == "camp" else "gold"))
 		go.pressed.connect(func(): _enter_map_node(ntype))
 		hb.add_child(go)
 		card.add_child(hb)
 		map_view.add_child(card)
 
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_view.add_child(spacer)
-
 	var back_btn := Button.new()
 	back_btn.text = "🏛️ 撤軍返回騎士團大廳"
-	back_btn.custom_minimum_size = Vector2(0, 74)
+	back_btn.custom_minimum_size = Vector2(0, 78)
 	back_btn.add_theme_font_size_override("font_size", 20)
 	ArcadeTheme.style_button(back_btn, "crimson")
 	back_btn.pressed.connect(func(): _switch_screen("lobby"))
@@ -1943,7 +2041,7 @@ func _enter_map_node(ntype: String) -> void:
 		_:
 			_switch_screen("battle")
 			engine.start_battle(
-				run_mgr.floor_num,
+				run_mgr.get_effective_battle_floor(),
 				run_mgr.difficulty_id,
 				SaveManager.get_active_hero_branch(),
 				"%s_F%d" % [run_mgr.seed_str, run_mgr.floor_num],
@@ -2301,9 +2399,10 @@ func _spin_wheel(is_train: bool) -> void:
 func _refresh_battle_ui() -> void:
 	if screen_mode != "battle" or engine.wheel == null:
 		return
-	hud_label.text = "🏰%d/%d · 🪙%d · ⚔️%d/%d · F%d W%d/%d" % [
+	var st_short := ("F%d" % run_mgr.floor_num) if run_mgr.mode == "endless" else ("%d-%d" % [run_mgr.chapter_num, run_mgr.floor_num])
+	hud_label.text = "🏰%d/%d · 🪙%d · ⚔️%d/%d · %s W%d/%d" % [
 		engine.castle_hp, engine.castle_max_hp, engine.gold,
-		engine.army.size(), engine.army_cap, engine.floor_num, engine.wave_idx + 1, engine.waves.size()
+		engine.army.size(), engine.army_cap, st_short, engine.wave_idx + 1, engine.waves.size()
 	]
 	castle_hp_bar.max_value = float(maxi(1, engine.castle_max_hp))
 	castle_hp_bar.value = float(engine.castle_hp)
@@ -2382,7 +2481,7 @@ func _render_reward() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 24)
 	title.add_theme_color_override("font_color", Color("#fce181"))
-	title.text = "🏆 第 %d 關大捷！挑選戰利品強化輪盤" % run_mgr.floor_num
+	title.text = "🏆 %s 大捷！挑選戰利品強化輪盤" % run_mgr.get_stage_label()
 	hdr_box.add_child(title)
 	overlay_view.add_child(hdr_box)
 
@@ -2607,8 +2706,8 @@ func _render_result() -> void:
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.add_theme_font_size_override("font_size", 26)
 	hdr.add_theme_color_override("font_color", Color("#fce181") if run_won_flag else Color("#fda4af"))
-	hdr.text = ("🏆 聖劍遠征大捷！" if run_won_flag else "💀 王國要塞淪陷！") + "\n抵達關卡：F%d  ·  勝場：%d\n🎟️ 結算獲得 +%d 星運代幣" % [
-		run_mgr.floor_num, run_mgr.battles_won, run_mgr.last_earned_tokens
+	hdr.text = ("🏆 聖劍遠征大捷！" if run_won_flag else "💀 王國要塞淪陷！") + "\n抵達進度：%s  ·  勝場：%d\n🎟️ 結算獲得 +%d 星運代幣" % [
+		run_mgr.get_stage_label(), run_mgr.battles_won, run_mgr.last_earned_tokens
 	]
 	vb.add_child(hdr)
 	card.add_child(vb)

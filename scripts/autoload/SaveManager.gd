@@ -410,11 +410,11 @@ func settle_run(mode: String, floor_reached: int, battles_won: int, won: bool, d
 		var score := floor_reached * 100 + battles_won * 50 + (300 if won else 0)
 		if score > int(meta["daily_best"].get(daily_key, 0)):
 			meta["daily_best"][daily_key] = score
-	var bonus_xp := 25 + battles_won * 15 + (40 if won else 0)
+	var bonus_xp := 15 + battles_won * 6 + (30 if won else 0)
 	add_hero_xp(bonus_xp)
 	return earned
 
-# --- v1.0.0 Hero Level, EXP, Attribute Points & Level-Gated Feature Unlocks ---
+# --- v1.1.0 Hero Level, Steeper EXP Curve, Attribute Points & 25-Node Star Chart Bonuses ---
 func get_hero_level() -> int:
 	return maxi(1, int(meta.get("hero_level", 1)))
 
@@ -423,7 +423,8 @@ func get_hero_xp() -> int:
 
 func get_xp_for_next_level(lv: int = -1) -> int:
 	var use_lv := lv if lv > 0 else get_hero_level()
-	return 40 + (use_lv - 1) * 30
+	var n := use_lv - 1
+	return 120 + n * 90 + n * n * 35
 
 func get_attr_points() -> int:
 	return maxi(0, int(meta.get("attr_points", 0)))
@@ -432,20 +433,33 @@ func get_hero_attr(attr_key: String) -> int:
 	var attrs: Dictionary = meta.get("hero_attrs", {})
 	return maxi(0, int(attrs.get(attr_key, 0)))
 
+func get_star_chart_bonuses() -> Dictionary:
+	var ht: Dictionary = meta.get("hero_talents", {})
+	return {
+		"ally_atk": int(ht.get("core_atk", 0)) * 1,
+		"castle_hp": int(ht.get("core_hp", 0)) * 18,
+		"ally_spd_pct": int(ht.get("core_spd", 0)) * 5 + int(ht.get("sword_2b", 0)) * 4,
+		"ult_charge_pct": int(ht.get("core_ult", 0)) * 10,
+		"coin_per_sec": float(ht.get("core_eco", 0)) * 0.12,
+		"reward_pct": int(ht.get("core_luck", 0)) * 12,
+		"ally_hp_pct": int(ht.get("dragon_2b", 0)) * 7
+	}
+
 func get_hero_attr_bonuses() -> Dictionary:
 	var s := get_hero_attr("str")
 	var a := get_hero_attr("agi")
 	var v := get_hero_attr("vit")
 	var l := get_hero_attr("luk")
+	var sc := get_star_chart_bonuses()
 	return {
-		"ally_atk": s * 1,
+		"ally_atk": s * 1 + int(sc["ally_atk"]),
 		"hero_dmg_pct": s * 12,
-		"ally_spd_pct": a * 6,
-		"ult_charge_pct": a * 6,
-		"castle_hp": v * 15,
-		"ally_hp_pct": v * 6,
-		"coin_per_sec": float(l) * 0.08,
-		"reward_pct": l * 8
+		"ally_spd_pct": a * 6 + int(sc["ally_spd_pct"]),
+		"ult_charge_pct": a * 6 + int(sc["ult_charge_pct"]),
+		"castle_hp": v * 15 + int(sc["castle_hp"]),
+		"ally_hp_pct": v * 6 + int(sc["ally_hp_pct"]),
+		"coin_per_sec": float(l) * 0.08 + float(sc["coin_per_sec"]),
+		"reward_pct": l * 8 + int(sc["reward_pct"])
 	}
 
 func allocate_hero_attr(attr_key: String) -> bool:
@@ -613,7 +627,7 @@ func sweep_stage(stage_num: int) -> Dictionary:
 	var reward_mult := 1.0 + float(attr_b.get("reward_pct", 0)) / 100.0
 	var tokens := int(round(float(18 + stage_num * 6) * float(diff.get("token_mult", 1.0)) * reward_mult))
 	meta["tokens"] = int(meta["tokens"]) + tokens
-	var xp_res := add_hero_xp(35 + stage_num * 12)
+	var xp_res := add_hero_xp(24 + stage_num * 8)
 	var dropped := {}
 	if randf() < 0.38:
 		var tier := 2 if stage_num >= 4 and randf() < 0.4 else 1

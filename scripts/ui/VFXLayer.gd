@@ -74,22 +74,39 @@ func _play_cutin(title: String, col: Color) -> void:
 	tw.tween_callback(strip.queue_free)
 
 func _play_slashes(count: int) -> void:
-	_play_burst(Color(1.0, 0.25, 0.25, 0.42))
-	for i in range(mini(10, count)):
+	_play_burst(Color(1.0, 0.25, 0.25, 0.36))
+	var n := mini(12, maxi(4, count))
+	for i in range(n):
+		var is_fin := (i == n - 1)
 		var bar := ColorRect.new()
-		bar.size = Vector2(260.0, 9.0)
+		bar.size = Vector2(360.0 if is_fin else 240.0, 14.0 if is_fin else 8.0)
 		bar.pivot_offset = bar.size * 0.5
-		bar.color = Color("#fef08a") if i % 2 == 0 else Color("#f87171")
-		bar.position = Vector2(size.x * randf_range(0.48, 0.78), size.y * randf_range(0.12, 0.28))
-		bar.rotation_degrees = randf_range(-58.0, 58.0)
-		bar.scale = Vector2(0.15, 1.0)
+		bar.color = Color("#fef08a") if (is_fin or i % 2 == 0) else Color("#f87171")
+		bar.position = Vector2(size.x * randf_range(0.42, 0.72), size.y * randf_range(0.11, 0.27))
+		bar.rotation_degrees = -38.0 if i % 2 == 0 else 38.0
+		bar.scale = Vector2(0.1, 1.0)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(bar)
 		var tw := create_tween()
-		tw.tween_interval(i * 0.045)
-		tw.tween_property(bar, "scale:x", 1.45, 0.12)
-		tw.parallel().tween_property(bar, "modulate:a", 0.0, 0.28)
+		tw.tween_interval(i * 0.095)
+		tw.tween_property(bar, "scale:x", 1.55 if is_fin else 1.35, 0.11).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(bar, "modulate:a", 0.0, 0.30 if is_fin else 0.22)
 		tw.tween_callback(bar.queue_free)
+		if is_fin:
+			var bar2 := ColorRect.new()
+			bar2.size = Vector2(360.0, 14.0)
+			bar2.pivot_offset = bar2.size * 0.5
+			bar2.color = Color("#fde047")
+			bar2.position = bar.position
+			bar2.rotation_degrees = 42.0
+			bar2.scale = Vector2(0.1, 1.0)
+			bar2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(bar2)
+			var tw2 := create_tween()
+			tw2.tween_interval(i * 0.095)
+			tw2.tween_property(bar2, "scale:x", 1.55, 0.11).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+			tw2.parallel().tween_property(bar2, "modulate:a", 0.0, 0.34)
+			tw2.tween_callback(bar2.queue_free)
 
 func _play_dragon_roar() -> void:
 	_play_burst(Color(1.0, 0.72, 0.12, 0.45))

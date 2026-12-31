@@ -563,43 +563,67 @@ func cast_hero_art(power_mult: float = 1.0) -> void:
 	AudioManager.play_sfx("hero_ult")
 	match hero_branch:
 		"sword":
-			var slashes := 6 + int(ht.get("sword_1", 0))
+			var slashes := 6 + int(ht.get("sword_1", 0)) + int(ht.get("sword_3", 0)) * 2
 			var done := 0
+			var sword_hits: Array[Dictionary] = []
+			var lifesteal_lv := int(ht.get("sword_2c", 0))
+			var fin_bonus := 2.4 + float(int(ht.get("sword_3", 0))) * 0.35
 			while done < slashes and not _all_enemies_dead():
 				done += 1
 				var ti := get_alive_target_idx(true)
-				var was_alive: bool = enemies[ti]["hp"] > 0
+				var was_alive: bool = int(enemies[ti]["hp"]) > 0
 				var is_fin := (done == slashes)
-				_damage_enemy(ti, int(round((13.0 + int(ht.get("sword_2", 0)) * 3.0) * mult * (2.4 if is_fin else 1.0))), is_fin)
-				if was_alive and enemies[ti]["hp"] <= 0:
+				var dmg := int(round((13.0 + int(ht.get("sword_2", 0)) * 3.0) * mult * (fin_bonus if is_fin else 1.0)))
+				_damage_enemy(ti, dmg, is_fin)
+				var killed: bool = was_alive and int(enemies[ti]["hp"]) <= 0
+				sword_hits.append({ "target_idx": ti, "dmg": dmg, "finisher": is_fin, "kill": killed })
+				if killed:
 					slashes += 2
 					gold += 4
+					if lifesteal_lv > 0:
+						castle_hp = mini(castle_max_hp, castle_hp + lifesteal_lv * 4)
+			if not sword_hits.is_empty():
+				sword_hits[sword_hits.size() - 1]["finisher"] = true
 			for u in army:
 				u["atb"] = minf(99.0, float(u["atb"]) + 30.0)
+			emit_signal("action_fx", { "type": "hero_sword_combo", "hits": sword_hits })
 			emit_signal("vfx_requested", "slashes", { "count": done })
 			banner_text = "⚔️ 主角奧義【連續劍】%d 連斬！全軍 ATB +30%%！" % done
 			emit_signal("battle_log", banner_text)
 		"dragon":
 			var d_def: Dictionary = GameData.units.get("elder_dragon", {})
+			var d_hp_m := 1.0 + int(ht.get("dragon_1", 0)) * 0.15 + int(ht.get("dragon_3", 0)) * 0.25
+			var d_sh := 22 + int(ht.get("dragon_2b", 0)) * 10 + int(ht.get("dragon_3", 0)) * 14
+			var d_poi := 2 + int(ht.get("dragon_2c", 0)) * 2
 			var drg := {
 				"uid": next_uid, "unit_id": "elder_dragon", "name": "遠古聖龍", "cat": "front", "star": 3,
-				"hp": int(round(float(d_def.get("base_hp", 88)) * (1.0 + int(ht.get("dragon_1", 0)) * 0.15))),
-				"max_hp": int(round(float(d_def.get("base_hp", 88)) * (1.0 + int(ht.get("dragon_1", 0)) * 0.15))),
-				"shield": 22, "atk": int(round((float(d_def.get("base_atk", 18)) + int(ht.get("dragon_2", 0)) * 4.0) * mult)),
-				"heal": 0, "poison": 2, "spd": 1.22, "atb": 45.0, "has_ult": true, "ult": 70.0
+				"hp": int(round(float(d_def.get("base_hp", 88)) * d_hp_m)),
+				"max_hp": int(round(float(d_def.get("base_hp", 88)) * d_hp_m)),
+				"shield": d_sh, "atk": int(round((float(d_def.get("base_atk", 18)) + int(ht.get("dragon_2", 0)) * 4.0) * mult)),
+				"heal": 0, "poison": d_poi, "spd": 1.22, "atb": 45.0, "has_ult": true, "ult": 70.0
 			}
 			next_uid += 1
 			army.push_front(drg)
+			if int(ht.get("dragon_2c", 0)) > 0:
+				for en in enemies:
+					if en["hp"] > 0:
+						en["atb"] = maxf(0.0, float(en["atb"]) - float(int(ht.get("dragon_2c", 0))) * 22.0)
 			emit_signal("vfx_requested", "dragon", {})
 			banner_text = "🐉 主角奧義【召喚龍】遠古聖龍降臨前線（70%%集氣）！"
 			emit_signal("battle_log", banner_text)
 		"meteor":
-			var waves_c := 4 + int(ht.get("meteor_1", 0))
-			var wdmg := int(round((10.0 + int(ht.get("meteor_2", 0)) * 2.5) * mult))
+			var waves_c := 4 + int(ht.get("meteor_1", 0)) + int(ht.get("meteor_3", 0))
+			var wdmg := int(round((10.0 + int(ht.get("meteor_2", 0)) * 2.5 + int(ht.get("meteor_3", 0)) * 3.0) * mult))
+			var burn_p := int(ht.get("meteor_2b", 0)) * 2
+			var slow_a := float(int(ht.get("meteor_2c", 0))) * 18.0
 			for _w in range(waves_c):
 				for i in range(enemies.size()):
 					if enemies[i]["hp"] > 0:
 						_damage_enemy(i, wdmg)
+						if burn_p > 0:
+							enemies[i]["poison"] += burn_p
+						if slow_a > 0.0:
+							enemies[i]["atb"] = maxf(0.0, float(enemies[i]["atb"]) - slow_a)
 						enemies[i]["poison"] += 1
 						enemies[i]["dist"] = 3
 			wheel.clear_all_hazards()

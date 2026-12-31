@@ -18,9 +18,23 @@ var summon_timers: Dictionary = {}  # key -> float (0..1)
 
 # Active ephemeral VFX drawn right on the battlefield canvas
 var projectiles: Array[Dictionary] = [] # { from, to, t, dur, col, kind }
-var slashes: Array[Dictionary] = []     # { pos, t, dur, col, flip }
+var slashes: Array[Dictionary] = []     # { pos, t, dur, col, flip, radius?, thick?, cross? }
 var pop_texts: Array[Dictionary] = []   # { pos, text, col, t, dur }
 var enemy_hitboxes: Array[Rect2] = []
+
+# Animated Hero Continuous Sword (連續劍) 60fps Dash-and-Multi-Slash Sequence
+var sword_combo: Dictionary = {
+	"active": false,
+	"hits": [],
+	"idx": 0,
+	"timer": 0.0,
+	"phase": "idle",
+	"hero_pos": Vector2.ZERO,
+	"start_pos": Vector2.ZERO,
+	"target_pos": Vector2.ZERO
+}
+var hero_afterimages: Array[Dictionary] = [] # { pos, alpha, col }
+var shockwaves: Array[Dictionary] = []       # { pos, t, dur, col, max_r }
 
 func setup(p_engine: ATBBattleEngine) -> void:
 	engine = p_engine
@@ -28,6 +42,19 @@ func setup(p_engine: ATBBattleEngine) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	if not engine.action_fx.is_connected(_on_action_fx):
 		engine.action_fx.connect(_on_action_fx)
+
+func _hero_home_pos() -> Vector2:
+	var w := maxf(320.0, size.x)
+	var h := maxf(200.0, size.y)
+	return Vector2(w * 0.095, h * 0.70)
+
+func _resolve_combo_target_pos(hit: Dictionary) -> Vector2:
+	var w := maxf(320.0, size.x)
+	var h := maxf(200.0, size.y)
+	var ti := int(hit.get("target_idx", 0))
+	if engine != null and ti >= 0 and ti < engine.enemies.size():
+		return _enemy_pos(ti, engine.enemies[ti]) + Vector2(-34.0, 0.0)
+	return Vector2(w * 0.68, h * 0.64)
 
 func _gui_input(event: InputEvent) -> void:
 	if engine == null:
@@ -77,7 +104,106 @@ func _process(delta: float) -> void:
 		if float(pt["t"]) >= float(pt["dur"]):
 			pop_texts.remove_at(i)
 
+	for i: int in range(hero_afterimages.size() - 1, -1, -1):
+		var ai: Dictionary = hero_afterimages[i]
+		ai["alpha"] = float(ai["alpha"]) - delta * 4.2
+		if float(ai["alpha"]) <= 0.0:
+			hero_afterimages.remove_at(i)
+
+	for i: int in range(shockwaves.size() - 1, -1, -1):
+		var sw: Dictionary = shockwaves[i]
+		sw["t"] = float(sw["t"]) + delta
+		if float(sw["t"]) >= float(sw["dur"]):
+			shockwaves.remove_at(i)
+
+	_update_sword_combo(delta)
 	queue_redraw()
+
+func _update_sword_combo(delta: float) -> void:
+	if not bool(sword_combo.get("active", false)):
+		return
+	var phase: String = str(sword_combo.get("phase", "idle"))
+	var t: float = float(sword_combo.get("timer", 0.0)) + delta
+	sword_combo["timer"] = t
+	var s_pos: Vector2 = sword_combo["start_pos"]
+	var t_pos: Vector2 = sword_combo["target_pos"]
+
+	if phase == "dash":
+		var hits: Array = sword_combo["hits"]
+		var idx: int = int(sword_combo["idx"])
+		if idx >= hits.size():
+			sword_combo["phase"] = "return"
+			sword_combo["timer"] = 0.0
+			sword_combo["start_pos"] = sword_combo["hero_pos"]
+			sword_combo["target_pos"] = _hero_home_pos()
+			return
+		var cur_hit: Dictionary = hits[idx]
+		var is_fin: bool = bool(cur_hit.get("finisher", false))
+		var step_dur: float = 0.165 if is_fin else 0.105
+		var p: float = clampf(t / step_dur, 0.0, 1.0)
+		var prev_pos: Vector2 = sword_combo["hero_pos"]
+		var cur_pos: Vector2 = s_pos.lerp(t_pos, clampf(p * 1.85, 0.0, 1.0))
+		sword_combo["hero_pos"] = cur_pos
+		if cur_pos.distance_to(prev_pos) > 8.0 or randf() < 0.45:
+			hero_afterimages.append({
+				"pos": cur_pos,
+				"alpha": 0.85,
+				"col": Color("#fde047") if is_fin else Color("#fb7185")
+			})
+		if t >= step_dur:
+			# Execute slash impact!
+			var ti: int = int(cur_hit.get("target_idx", 0))
+			var dmg: int = int(cur_hit.get("dmg", 0))
+			var impact_pos: Vector2 = t_pos + Vector2(32.0, -34.0)
+			hit_timers["e_%d" % ti] = 1.0
+			AudioManager.play_sfx("hero_ult" if is_fin else "attack")
+			slashes.append({
+				"pos": impact_pos,
+				"t": 0.0,
+				"dur": 0.34 if is_fin else 0.24,
+				"col": Color("#fde047") if is_fin else (Color("#f87171") if idx % 2 == 0 else Color("#fbbf24")),
+				"flip": (idx % 2 == 1),
+				"radius": 52.0 if is_fin else 36.0,
+				"thick": 9.5 if is_fin else 6.5,
+				"cross": is_fin
+			})
+			var txt := ("💥 終結一閃 -%d" % dmg) if is_fin else ("⚔️ %d連斬 -%d" % [idx + 1, dmg])
+			pop_texts.append({
+				"pos": impact_pos + Vector2(randf_range(-14.0, 14.0), -28.0 - float(idx % 3) * 14.0),
+				"text": txt,
+				"col": Color("#fde047") if is_fin else Color("#fca5a5"),
+				"t": 0.0,
+				"dur": 0.92 if is_fin else 0.70
+			})
+			if is_fin:
+				shockwaves.append({ "pos": impact_pos, "t": 0.0, "dur": 0.38, "col": Color("#fde047"), "max_r": 95.0 })
+				shockwaves.append({ "pos": impact_pos, "t": 0.0, "dur": 0.30, "col": Color("#ef4444"), "max_r": 64.0 })
+			else:
+				shockwaves.append({ "pos": impact_pos, "t": 0.0, "dur": 0.20, "col": Color("#fca5a5"), "max_r": 42.0 })
+
+			var next_idx := idx + 1
+			sword_combo["idx"] = next_idx
+			sword_combo["timer"] = 0.0
+			sword_combo["start_pos"] = cur_pos
+			if next_idx < hits.size():
+				var next_t := _resolve_combo_target_pos(hits[next_idx])
+				# Alternate dashing left/right around enemy for anime sword-dance feel
+				var side_off := Vector2(36.0 if next_idx % 2 == 1 else -36.0, randf_range(-14.0, 10.0))
+				sword_combo["target_pos"] = next_t + Vector2(34.0, 0.0) + side_off
+			else:
+				sword_combo["phase"] = "return"
+				sword_combo["target_pos"] = _hero_home_pos()
+	elif phase == "return":
+		var ret_dur: float = 0.22
+		var p: float = clampf(t / ret_dur, 0.0, 1.0)
+		var cur_pos: Vector2 = s_pos.lerp(t_pos, 1.0 - pow(1.0 - p, 2.0))
+		sword_combo["hero_pos"] = cur_pos
+		if randf() < 0.5:
+			hero_afterimages.append({ "pos": cur_pos, "alpha": 0.65, "col": Color("#38bdf8") })
+		if p >= 1.0:
+			sword_combo["active"] = false
+			sword_combo["phase"] = "idle"
+			sword_combo["hero_pos"] = _hero_home_pos()
 
 func _ally_pos(idx: int, u: Dictionary) -> Vector2:
 	var w := maxf(320.0, size.x)
@@ -123,6 +249,20 @@ func _on_action_fx(fx: Dictionary) -> void:
 		"summon":
 			var key := "a_%d" % int(fx.get("uid", 0))
 			summon_timers[key] = 1.0
+		"hero_sword_combo":
+			var hits: Array = fx.get("hits", [])
+			if not hits.is_empty():
+				var home := _hero_home_pos()
+				sword_combo["active"] = true
+				sword_combo["hits"] = hits.duplicate(true)
+				sword_combo["idx"] = 0
+				sword_combo["timer"] = 0.0
+				sword_combo["phase"] = "dash"
+				sword_combo["hero_pos"] = home
+				sword_combo["start_pos"] = home
+				sword_combo["target_pos"] = _resolve_combo_target_pos(hits[0])
+				shockwaves.append({ "pos": home + Vector2(0, -32), "t": 0.0, "dur": 0.28, "col": Color("#fde047"), "max_r": 58.0 })
+				queue_redraw()
 		"hero_attack":
 			lunge_timers["hero"] = 1.0
 			var br: String = str(fx.get("branch", "base"))
@@ -186,21 +326,39 @@ func _draw() -> void:
 	if w <= 10.0 or h <= 10.0:
 		return
 
-	# 1. Hero Lord Chibi Sprite standing guard on the left castle ramparts + Live Normal Attack ATB
+	# 1. Hero Lord Chibi Sprite (either guarding castle ramparts OR dashing in Continuous Sword combo!)
 	var hero_tex := ArcadeTheme.get_sprite("hero_lord")
+	var combo_active := bool(sword_combo.get("active", false))
 	if hero_tex != null:
-		var h_lt := float(lunge_timers.get("hero", 0.0))
-		var h_lunge := sin(h_lt * PI) * 26.0
-		var hero_base := Vector2(w * 0.095 + h_lunge, h * 0.70)
-		var bob := sin(elapsed * 4.2) * 2.5
-		_draw_shadow(hero_base, 25.0)
+		# Draw golden/crimson dash afterimages first
+		for ai in hero_afterimages:
+			var ap: Vector2 = ai["pos"]
+			var aa: float = clampf(float(ai["alpha"]), 0.0, 1.0)
+			var ac: Color = ai["col"]
+			var ahsz := 76.0
+			draw_texture_rect(hero_tex, Rect2(ap.x - ahsz * 0.5, ap.y - ahsz, ahsz, ahsz), false, Color(ac.r, ac.g, ac.b, aa * 0.65))
+
+		var hero_base: Vector2
+		var bob := 0.0
 		var hsz := 72.0
-		draw_texture_rect(hero_tex, Rect2(hero_base.x - hsz * 0.5, hero_base.y - hsz + bob, hsz, hsz), false)
+		if combo_active:
+			hero_base = sword_combo["hero_pos"]
+			hsz = 82.0
+			draw_circle(hero_base + Vector2(0, -36), 34.0, Color(1.0, 0.82, 0.25, 0.22))
+			draw_arc(hero_base + Vector2(0, -36), 36.0, 0.0, TAU, 24, Color("#fde047", 0.85), 2.5)
+		else:
+			var h_lt := float(lunge_timers.get("hero", 0.0))
+			var h_lunge := sin(h_lt * PI) * 26.0
+			hero_base = _hero_home_pos() + Vector2(h_lunge, 0.0)
+			bob = sin(elapsed * 4.2) * 2.5
+		_draw_shadow(hero_base, 25.0)
+		var h_mod := Color(1.35, 1.25, 0.95, 1.0) if combo_active else Color.WHITE
+		draw_texture_rect(hero_tex, Rect2(hero_base.x - hsz * 0.5, hero_base.y - hsz + bob, hsz, hsz), false, h_mod)
 		var hfont := ArcadeTheme.get_font()
 		var hbw := 48.0
 		var hbx := hero_base.x - hbw * 0.5
 		var hby := hero_base.y - hsz - 8.0 + bob * 0.4
-		draw_string(hfont, Vector2(hbx, hby - 4.0), "👑主人", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#fde047"))
+		draw_string(hfont, Vector2(hbx, hby - 4.0), "⚔️連斬中!" if combo_active else "👑主人", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#fde047"))
 		_draw_mini_bar(hbx, hby, hbw, 4.5, float(engine.hero_atb) / 100.0, Color("#facc15"))
 
 	# 2. Draw Ally Pixel Sprites (sorted by Y for clean 2.5D depth)
@@ -319,15 +477,34 @@ func _draw() -> void:
 			draw_line(cur - dir * 14.0, cur + dir * 6.0, col, 3.0)
 			draw_circle(cur + dir * 6.0, 3.0, Color("#ffffff"))
 
-	# 5. Draw Melee Slash Arcs
+	# 5. Draw Expanding Shockwave Rings & Melee / Continuous Sword Slash Arcs
+	for sw in shockwaves:
+		var sp := clampf(float(sw["t"]) / float(sw["dur"]), 0.0, 1.0)
+		var sc: Vector2 = sw["pos"]
+		var scol: Color = sw["col"]
+		var sa := (1.0 - sp) * 0.9
+		var rad := lerpf(12.0, float(sw.get("max_r", 60.0)), 1.0 - pow(1.0 - sp, 2.0))
+		draw_arc(sc, rad, 0.0, TAU, 32, Color(scol.r, scol.g, scol.b, sa), 4.5 * sa + 1.0)
+
 	for sl in slashes:
 		var p := clampf(float(sl["t"]) / float(sl["dur"]), 0.0, 1.0)
 		var c: Vector2 = sl["pos"]
 		var col: Color = sl["col"]
 		var a := 1.0 - p
-		var ang0 := -1.1 if not bool(sl["flip"]) else (PI - 1.1)
-		var ang1 := 1.1 if not bool(sl["flip"]) else (PI + 1.1)
-		draw_arc(c, 22.0 + p * 14.0, ang0, ang1, 16, Color(col.r, col.g, col.b, a), 5.0 * a + 1.5)
+		var base_r: float = float(sl.get("radius", 22.0))
+		var base_th: float = float(sl.get("thick", 5.0))
+		var ang0 := -1.15 if not bool(sl["flip"]) else (PI - 1.15)
+		var ang1 := 1.15 if not bool(sl["flip"]) else (PI + 1.15)
+		draw_arc(c, base_r + p * 18.0, ang0, ang1, 18, Color(col.r, col.g, col.b, a), base_th * a + 2.0)
+		draw_arc(c, base_r * 0.88 + p * 14.0, ang0 * 0.85, ang1 * 0.85, 16, Color(1.0, 0.98, 0.9, a * 0.85), maxf(1.5, base_th * 0.4 * a))
+		if bool(sl.get("cross", false)):
+			var span := (base_r + 18.0) * (0.65 + p * 0.45)
+			var x_col := Color(col.r, col.g, col.b, a)
+			var core_col := Color(1.0, 0.99, 0.92, a)
+			draw_line(c + Vector2(-span, -span * 0.72), c + Vector2(span, span * 0.72), x_col, 9.0 * a + 2.0)
+			draw_line(c + Vector2(-span, -span * 0.72), c + Vector2(span, span * 0.72), core_col, 3.5 * a + 1.0)
+			draw_line(c + Vector2(span, -span * 0.72), c + Vector2(-span, span * 0.72), x_col, 9.0 * a + 2.0)
+			draw_line(c + Vector2(span, -span * 0.72), c + Vector2(-span, span * 0.72), core_col, 3.5 * a + 1.0)
 
 	# 6. Draw Crisp Floating Damage Numbers directly over sprites
 	var dfont := ArcadeTheme.get_font()

@@ -11,8 +11,9 @@ var daily_key: String = ""
 var rng: SeededRNG
 var wheel: WheelEngine
 
+var chapter_num: int = 1
 var floor_num: int = 1
-var max_floors: int = 6
+var max_floors: int = 10
 var battles_won: int = 0
 var castle_max_hp: int = 65
 var castle_hp: int = 65
@@ -28,26 +29,27 @@ var shop_stock: Array[Dictionary] = []
 var shop_reroll_cost: int = 8
 var last_earned_tokens: int = 0
 
-func start_new_run(p_mode: String = "standard", p_start_stage: int = 1) -> void:
+func start_new_run(p_mode: String = "standard", p_chapter: int = 1) -> void:
 	mode = p_mode
 	difficulty_id = str(SaveManager.meta.get("difficulty", "normal"))
+	chapter_num = clampi(p_chapter, 1, 6)
 	if mode == "daily":
 		var dt := Time.get_date_dict_from_system()
 		daily_key = "%04d-%02d-%02d" % [dt["year"], dt["month"], dt["day"]]
 		seed_str = "DAILY_" + daily_key
-		max_floors = 6
+		max_floors = 10
 	elif mode == "endless":
 		daily_key = ""
 		seed_str = "ENDLESS_%d" % Time.get_ticks_msec()
 		max_floors = 999
 	else:
 		daily_key = ""
-		seed_str = "STD_%d" % Time.get_ticks_msec()
-		max_floors = 6
+		seed_str = "STD_C%d_%d" % [chapter_num, Time.get_ticks_msec()]
+		max_floors = 10
 
 	rng = SeededRNG.new(seed_str)
 	wheel = WheelEngine.new(seed_str)
-	floor_num = clampi(p_start_stage, 1, max_floors) if mode == "standard" else 1
+	floor_num = 1
 	battles_won = 0
 	gadgets_bonus.clear()
 	pending_place_def_id = ""
@@ -61,26 +63,40 @@ func start_new_run(p_mode: String = "standard", p_start_stage: int = 1) -> void:
 	gold = 26 + int(mach.get("coin_gen", 0)) * 2
 	generate_floor_nodes()
 
+func get_effective_battle_floor() -> int:
+	if mode == "standard":
+		return (chapter_num - 1) * 3 + floor_num
+	return floor_num
+
+func get_stage_label() -> String:
+	if mode == "endless":
+		return "無盡星塔 F%d" % floor_num
+	if mode == "daily":
+		return "每日挑戰 %d/10" % floor_num
+	return "第 %d-%d 關（%d/10）" % [chapter_num, floor_num, floor_num]
+
 func generate_floor_nodes() -> void:
 	map_choices.clear()
 	if mode != "endless" and floor_num >= max_floors:
-		map_choices.append({ "type": "boss", "icon": "👑", "title": "最終頭目戰", "desc": "F%d 堅城霸主鎮守！擊破即通關！" % floor_num })
+		map_choices.append({ "type": "boss", "icon": "👑", "title": "第 %d-10 關・最終頭目戰" % chapter_num, "desc": "本章霸主鎮守！擊破即通關並結算本章 3★ 評等！" })
 		return
-	if mode == "endless" and floor_num % 6 == 0:
-		map_choices.append({ "type": "boss", "icon": "👑", "title": "無盡頭目戰", "desc": "F%d 霸主降臨！必掉精良主人裝備！" % floor_num })
+	if mode == "endless" and floor_num % 10 == 0:
+		map_choices.append({ "type": "boss", "icon": "👑", "title": "無盡頭目戰 (F%d)" % floor_num, "desc": "十層霸主降臨！擊破必掉精良主人裝備！" })
 		return
 
 	if floor_num == 1:
-		map_choices.append({ "type": "battle", "icon": "⚔️", "title": "前哨遭遇戰", "desc": "熟悉輪盤與 ATB 節奏，戰後三選一擴充兵團" })
-	elif floor_num % 3 == 0:
-		map_choices.append({ "type": "elite", "icon": "💀", "title": "菁英強襲戰", "desc": "高壓雙波菁英！通關必掉主人裝備＋高金幣" })
+		map_choices.append({ "type": "battle", "icon": "⚔️", "title": "前哨遭遇戰 (%d-1)" % chapter_num, "desc": "展開本章 10 小關遠征！戰後三選一擴充輪盤兵團" })
+	elif floor_num == 5 or (mode == "endless" and floor_num % 10 == 5):
+		map_choices.append({ "type": "elite", "icon": "💀", "title": "中段菁英強襲 (%d-%d)" % [chapter_num, floor_num], "desc": "中段強敵守關！必掉主人裝備＋豐厚經驗與金幣" })
+	elif floor_num in [3, 9]:
+		map_choices.append({ "type": "elite", "icon": "💀", "title": "高危菁英戰", "desc": "雙波菁英強敵！必掉主人裝備與大量經驗" })
 		map_choices.append({ "type": "camp", "icon": "🔥", "title": "前線營火", "desc": "主城修復 35% HP 或為輪盤格子免費附魔" })
-	elif floor_num % 2 == 0:
-		map_choices.append({ "type": "battle", "icon": "⚔️", "title": "軍團遭遇戰", "desc": "兩波敵軍進攻，戰後三選一強化輪盤" })
+	elif floor_num in [2, 6, 8]:
+		map_choices.append({ "type": "battle", "icon": "⚔️", "title": "軍團遭遇戰", "desc": "穩健推進並累積經驗、金幣與輪盤兵格" })
 		map_choices.append({ "type": "shop", "icon": "🛒", "title": "星運黑市商店", "desc": "消耗金幣購買新兵格、魔導具充能與附魔" })
 	else:
-		map_choices.append({ "type": "battle", "icon": "⚔️", "title": "荒野遭遇戰", "desc": "穩定推進並累積金幣與輪盤兵格" })
-		map_choices.append({ "type": "elite", "icon": "💀", "title": "高危菁英戰", "desc": "高風險高回報！必掉主人裝備" })
+		map_choices.append({ "type": "battle", "icon": "⚔️", "title": "荒野遭遇戰", "desc": "穩定推進小關卡並強化輪盤陣容" })
+		map_choices.append({ "type": "elite", "icon": "💀", "title": "精銳突襲戰", "desc": "高風險高回報！必掉主人裝備＋額外經驗" })
 
 func sync_after_battle(engine: ATBBattleEngine, victory: bool) -> void:
 	castle_hp = engine.castle_hp
@@ -88,12 +104,12 @@ func sync_after_battle(engine: ATBBattleEngine, victory: bool) -> void:
 	if victory:
 		battles_won += 1
 		var hp_ratio: float = float(castle_hp) / float(maxi(1, castle_max_hp))
-		if mode == "standard":
-			SaveManager.record_stage_clear(floor_num, hp_ratio)
-		var xp_base := 45 + floor_num * 15 + (25 if current_node_type in ["elite", "boss"] else 0)
+		if mode == "standard" and floor_num >= max_floors:
+			SaveManager.record_stage_clear(chapter_num, hp_ratio)
+		var xp_base := 22 + chapter_num * 8 + floor_num * 3 + (14 if current_node_type == "elite" else (35 if current_node_type == "boss" else 0))
 		SaveManager.add_hero_xp(xp_base)
 		dropped_equip = {}
-		var drop_chance := 1.0 if current_node_type in ["elite", "boss"] else 0.35
+		var drop_chance := 1.0 if current_node_type in ["elite", "boss"] else 0.30
 		if rng.next_float() <= drop_chance:
 			var tier := 2 if current_node_type == "boss" else (2 if current_node_type == "elite" and rng.next_float() < 0.4 else 1)
 			dropped_equip = SaveManager.grant_random_equip(tier)

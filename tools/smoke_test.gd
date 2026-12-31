@@ -26,13 +26,18 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
-	print("=== 2. LEVEL UP (LV.1 -> LV.5), ATTRIBUTE POINTS & UNLOCK MODALS ===")
-	SaveManager.add_hero_xp(500) # Levels up across Lv.2, Lv.3, Lv.4, Lv.5!
+	print("=== 2. STEEPER EXP CURVE, LEVEL UP (LV.1 -> LV.5) & UNLOCK MODALS ===")
+	SaveManager.add_hero_xp(40) # Should NOT level up from a single small battle!
+	if SaveManager.get_hero_level() != 1:
+		push_error("REGRESSION: Level curve too fast! +40 XP should stay Lv.1 (need 120 XP)!")
+		get_tree().quit(1)
+		return
+	SaveManager.add_hero_xp(2000) # Levels up across Lv.2, Lv.3, Lv.4, Lv.5!
 	await get_tree().process_frame
 	await get_tree().process_frame
-	print("Hero level after +500 XP:", SaveManager.get_hero_level(), " attr_points:", SaveManager.get_attr_points(), " unlock_modal_visible:", main.unlock_overlay.visible)
+	print("Hero level after +2040 XP:", SaveManager.get_hero_level(), " attr_points:", SaveManager.get_attr_points(), " unlock_modal_visible:", main.unlock_overlay.visible)
 	if SaveManager.get_hero_level() < 5 or SaveManager.get_attr_points() < 4:
-		push_error("REGRESSION: Expected Lv>=5 and >=4 attribute points after +500 XP!")
+		push_error("REGRESSION: Expected Lv>=5 and >=4 attribute points after +2040 XP!")
 		get_tree().quit(1)
 		return
 	if not main.unlock_overlay.visible:
@@ -53,7 +58,12 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
-	print("=== 3. ALL 5 TABS + INTERACTIVE STAR CHART (星盤) + AUTO-MERGE ===")
+	print("=== 3. ALL 5 TABS + 25-NODE STAR CHART (星盤) + AUTO-MERGE ===")
+	if GameData.hero_talents.size() != 25:
+		push_error("REGRESSION: Expected 25 Star Chart nodes, got %d!" % GameData.hero_talents.size())
+		get_tree().quit(1)
+		return
+	SaveManager.meta["tokens"] = 500
 	for tab in ["stage", "equip", "camp", "talents", "dungeon", "stage"]:
 		main.lobby_tab = tab
 		main._refresh_lobby()
@@ -64,13 +74,14 @@ func _ready() -> void:
 				main._refresh_lobby()
 				await get_tree().process_frame
 		elif tab == "talents":
-			main.selected_star_id = "sword_1"
+			main.selected_star_id = "core_atk"
 			main._refresh_lobby()
 			await get_tree().process_frame
-			if not SaveManager.upgrade_hero_talent("sword_1"):
-				push_error("REGRESSION: Failed to light up sword_1 on Star Chart!")
-				get_tree().quit(1)
-				return
+			for nid in ["core_atk", "sword_1", "sword_2", "sword_ult"]:
+				if not SaveManager.upgrade_hero_talent(nid):
+					push_error("REGRESSION: Failed to light up %s on 25-node Star Chart!" % nid)
+					get_tree().quit(1)
+					return
 		elif tab == "equip":
 			main.show_attr_drawer = true
 			main.show_evo_drawer = true
@@ -87,9 +98,14 @@ func _ready() -> void:
 			main._refresh_lobby()
 			await get_tree().process_frame
 
-	print("=== 4. BATTLE + FINGERTIP BUTTONS + HERO NORMAL ATTACK + NO VICTORY FREEZE ===")
+	print("=== 4. 10 SUB-STAGES + CONTINUOUS SWORD ANIMATION + NO VICTORY FREEZE ===")
 	main._launch_run("standard")
 	await get_tree().process_frame
+	print("Run max_floors:", main.run_mgr.max_floors, " stage_label:", main.run_mgr.get_stage_label())
+	if main.run_mgr.max_floors != 10:
+		push_error("REGRESSION: Expected 10 sub-stages per chapter, got %d!" % main.run_mgr.max_floors)
+		get_tree().quit(1)
+		return
 	main._enter_map_node("battle")
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -108,7 +124,22 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 
+	# Verify Continuous Sword 60fps dash-and-slash animation activates & advances cleanly!
+	main.engine.hero_branch = "sword"
+	main.engine.cast_hero_art(1.0)
+	if not bool(main.battle_stage.sword_combo.get("active", false)):
+		push_error("REGRESSION: Continuous Sword animation did not activate on BattleStage2D!")
+		get_tree().quit(1)
+		return
+	for _s: int in range(25):
+		main.battle_stage._process(0.05)
+	print("Continuous Sword combo completed cleanly! active:", main.battle_stage.sword_combo.get("active", false))
+
+	# Also verify Hero Commander normal attack
 	var hp_before: int = int(main.engine.enemies[0]["hp"])
+	if hp_before <= 0:
+		main.engine.enemies[0]["hp"] = 50
+		hp_before = 50
 	main.engine.hero_atb = 99.0
 	main.engine._process(0.1)
 	await get_tree().process_frame
@@ -118,14 +149,16 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
-	# Simulate real Wave 1 + Wave 2 kills through _process() to verify NO victory freeze loop!
+	# Jump to Sub-Stage 10 (Chapter Boss) and simulate clean win -> verify 3-star clear & NO victory freeze loop!
+	main.run_mgr.floor_num = 10
+	main.run_mgr.current_node_type = "boss"
 	for en in main.engine.enemies:
 		en["hp"] = 0
 	await get_tree().process_frame
-	assert(main.engine.wave_idx == 1, "Expected Wave 2!")
-	for en in main.engine.enemies:
-		en["hp"] = 0
-	await get_tree().process_frame
+	if main.engine.battle_active and main.engine.wave_idx < main.engine.waves.size():
+		for en in main.engine.enemies:
+			en["hp"] = 0
+		await get_tree().process_frame
 	var bag_after_win: int = SaveManager.meta["equip_bag"].size()
 
 	for _f: int in range(30):
@@ -139,9 +172,9 @@ func _ready() -> void:
 	var st1_stars: int = SaveManager.get_stage_stars(1)
 	var got_chest: int = SaveManager.claim_stage_chest(1, 1)
 	var swp_res: Dictionary = SaveManager.sweep_stage(1)
-	print("Stage 1 stars:", st1_stars, " chest:", got_chest, " sweep_xp:", swp_res.get("xp", 0))
+	print("Chapter 1 stars:", st1_stars, " chest:", got_chest, " sweep_xp:", swp_res.get("xp", 0))
 	if st1_stars < 3 or got_chest <= 0 or not bool(swp_res.get("ok", false)) or int(swp_res.get("xp", 0)) <= 0:
-		push_error("REGRESSION: Star chest or sweep XP failed!")
+		push_error("REGRESSION: Chapter 10-stage 3-star chest or sweep XP failed!")
 		get_tree().quit(1)
 		return
 
