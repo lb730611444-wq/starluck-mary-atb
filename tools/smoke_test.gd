@@ -145,5 +145,5 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
-	print("ALL v1.0.0 SMOKE TESTS PASSED!")
+	print("ALL SMOKE TESTS PASSED!")
 	get_tree().quit(0)
