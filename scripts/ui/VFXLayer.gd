@@ -23,6 +23,13 @@ func play_vfx(vfx_type: String, payload: Dictionary, shake_target: Control = nul
 			_play_meteors(int(payload.get("waves", 5)))
 			if shake_target:
 				_shake_control(shake_target, 12.0)
+		"thor_strike":
+			var tm := int(payload.get("mult", 1))
+			var td := int(payload.get("dmg", 0))
+			_play_cutin("⚡ 雷神降臨！%dx 倍數天雷 (-%d)！" % [tm, td], Color("#0284c7"))
+			_play_burst(Color(0.25, 0.85, 1.0, 0.55))
+			if shake_target:
+				_shake_control(shake_target, 15.0)
 		"burst":
 			_play_burst(payload.get("color", Color(1.0, 0.78, 0.2)))
 		"shake":

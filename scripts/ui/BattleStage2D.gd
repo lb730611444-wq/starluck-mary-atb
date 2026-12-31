@@ -35,6 +35,7 @@ var sword_combo: Dictionary = {
 }
 var hero_afterimages: Array[Dictionary] = [] # { pos, alpha, col }
 var shockwaves: Array[Dictionary] = []       # { pos, t, dur, col, max_r }
+var lightning_bolts: Array[Dictionary] = []  # { pts, t, dur, col }
 
 func setup(p_engine: ATBBattleEngine) -> void:
 	engine = p_engine
@@ -115,6 +116,12 @@ func _process(delta: float) -> void:
 		sw["t"] = float(sw["t"]) + delta
 		if float(sw["t"]) >= float(sw["dur"]):
 			shockwaves.remove_at(i)
+
+	for i: int in range(lightning_bolts.size() - 1, -1, -1):
+		var lb: Dictionary = lightning_bolts[i]
+		lb["t"] = float(lb["t"]) + delta
+		if float(lb["t"]) >= float(lb["dur"]):
+			lightning_bolts.remove_at(i)
 
 	_update_sword_combo(delta)
 	queue_redraw()
@@ -263,6 +270,34 @@ func _on_action_fx(fx: Dictionary) -> void:
 				sword_combo["target_pos"] = _resolve_combo_target_pos(hits[0])
 				shockwaves.append({ "pos": home + Vector2(0, -32), "t": 0.0, "dur": 0.28, "col": Color("#fde047"), "max_r": 58.0 })
 				queue_redraw()
+		"thor_lightning":
+			var targets: Array = fx.get("targets", [])
+			var tdmg: int = int(fx.get("dmg", 0))
+			var tmult: int = int(fx.get("mult", 1))
+			for ti_v in targets:
+				var ti: int = int(ti_v)
+				var base_p: Vector2 = _enemy_pos(ti, engine.enemies[ti]) if (ti >= 0 and ti < engine.enemies.size()) else Vector2(size.x * 0.72, size.y * 0.65)
+				var hit_p: Vector2 = base_p + Vector2(0.0, -34.0)
+				hit_timers["e_%d" % ti] = 1.0
+				var pts := PackedVector2Array()
+				var top_p := Vector2(hit_p.x + randf_range(-34.0, 34.0), -10.0)
+				for seg: int in range(7):
+					var f := float(seg) / 6.0
+					var p := top_p.lerp(hit_p, f)
+					if seg > 0 and seg < 6:
+						p.x += randf_range(-24.0, 24.0)
+					pts.append(p)
+				lightning_bolts.append({ "pts": pts, "t": 0.0, "dur": 0.55, "col": Color("#38bdf8") })
+				shockwaves.append({ "pos": hit_p, "t": 0.0, "dur": 0.42, "col": Color("#38bdf8"), "max_r": 86.0 })
+				shockwaves.append({ "pos": hit_p, "t": 0.0, "dur": 0.32, "col": Color("#fde047"), "max_r": 56.0 })
+				pop_texts.append({
+					"pos": hit_p + Vector2(0.0, -38.0),
+					"text": "⚡雷神 %dx -%d" % [tmult, tdmg],
+					"col": Color("#67e8f9"),
+					"t": 0.0,
+					"dur": 1.05
+				})
+			queue_redraw()
 		"hero_attack":
 			lunge_timers["hero"] = 1.0
 			var br: String = str(fx.get("branch", "base"))
@@ -477,7 +512,7 @@ func _draw() -> void:
 			draw_line(cur - dir * 14.0, cur + dir * 6.0, col, 3.0)
 			draw_circle(cur + dir * 6.0, 3.0, Color("#ffffff"))
 
-	# 5. Draw Expanding Shockwave Rings & Melee / Continuous Sword Slash Arcs
+	# 5. Draw Expanding Shockwave Rings, Thor Lightning Bolts & Slash Arcs
 	for sw in shockwaves:
 		var sp := clampf(float(sw["t"]) / float(sw["dur"]), 0.0, 1.0)
 		var sc: Vector2 = sw["pos"]
@@ -485,6 +520,16 @@ func _draw() -> void:
 		var sa := (1.0 - sp) * 0.9
 		var rad := lerpf(12.0, float(sw.get("max_r", 60.0)), 1.0 - pow(1.0 - sp, 2.0))
 		draw_arc(sc, rad, 0.0, TAU, 32, Color(scol.r, scol.g, scol.b, sa), 4.5 * sa + 1.0)
+
+	for lb in lightning_bolts:
+		var lp := clampf(float(lb["t"]) / float(lb["dur"]), 0.0, 1.0)
+		var la := 1.0 - lp
+		var pts: PackedVector2Array = lb["pts"]
+		var lcol: Color = lb["col"]
+		if pts.size() >= 2:
+			draw_polyline(pts, Color(lcol.r, lcol.g, lcol.b, la * 0.55), 16.0 * la + 4.0)
+			draw_polyline(pts, Color(0.95, 0.99, 1.0, la), 5.5 * la + 1.5)
+			draw_circle(pts[pts.size() - 1], 24.0 * la + 6.0, Color(0.55, 0.95, 1.0, la * 0.65))
 
 	for sl in slashes:
 		var p := clampf(float(sl["t"]) / float(sl["dur"]), 0.0, 1.0)

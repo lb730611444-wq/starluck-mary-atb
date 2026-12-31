@@ -139,7 +139,7 @@ func _generate_reward_choices() -> void:
 
 func _special_name(def_id: String) -> String:
 	match def_id:
-		"lucky_train": return "⭐送燈列車"
+		"lucky_train": return "⚡雷神777"
 		"war_horn": return "📯戰爭號角"
 		"supply_crate": return "🪙金幣補給箱"
 		_: return def_id
@@ -180,7 +180,7 @@ func build_shop_stock() -> void:
 			break
 		var uid: String = rng.pick(unlocked_u)
 		shop_stock.append({ "kind": "slot", "def_id": uid, "name": "兵格：%s" % str(GameData.units[uid]["name"]), "price": 14, "sold": false })
-	var eq_g: Array = SaveManager.meta.get("equipped_gadgets", ["step_fwd", "hi_lo"])
+	var eq_g: Array = SaveManager.meta.get("equipped_gadgets", [])
 	if not eq_g.is_empty():
 		var gid: String = str(rng.pick(eq_g))
 		var gname: String = str(GameData.gadgets.get(gid, {}).get("name", gid))

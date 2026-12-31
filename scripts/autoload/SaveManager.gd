@@ -72,9 +72,9 @@ func default_meta() -> Dictionary:
 		"unlocked_notices_seen": {},
 		"unit_levels": { "shield_guard": 1, "paladin": 1, "archer": 1, "assassin": 1, "pyro_mage": 1, "cleric": 1, "venom_ranger": 1, "dragon_rider": 1 },
 		"unlocked_units": { "shield_guard": true, "paladin": true, "archer": true, "assassin": true, "pyro_mage": true, "cleric": true, "venom_ranger": true, "dragon_rider": false },
-		"unlocked_gadgets": { "step_fwd": true, "step_back": true, "hi_lo": true, "echo_copy": true, "emp_defuse": true, "time_freeze": false, "wheel_shuffle": false, "hero_lock": false },
+		"unlocked_gadgets": { "step_fwd": false, "step_back": false, "hi_lo": false, "echo_copy": false, "emp_defuse": false, "time_freeze": false, "wheel_shuffle": false, "hero_lock": false },
 		"gadget_levels": { "step_fwd": 1, "step_back": 1, "hi_lo": 1, "echo_copy": 1, "emp_defuse": 1, "time_freeze": 1, "wheel_shuffle": 1, "hero_lock": 1 },
-		"equipped_gadgets": ["step_back", "step_fwd", "hi_lo", "echo_copy", "emp_defuse"],
+		"equipped_gadgets": [],
 		"hero_talents": { "root": 1, "sword_1": 0, "sword_2": 0, "sword_ult": 0, "dragon_1": 0, "dragon_2": 0, "dragon_ult": 0, "meteor_1": 0, "meteor_2": 0, "meteor_ult": 0 },
 		"active_hero_branch": "",
 		"machine": { "coin_gen": 0, "castle_hp": 0, "nudge_kit": 0, "army_cap": 0, "token_boost": 0 },
@@ -308,6 +308,58 @@ func evolve_equipment(recipe_id: String) -> bool:
 		save_meta()
 		return true
 	return false
+
+func get_equip_power_score(item: Dictionary) -> int:
+	if item.is_empty():
+		return -1
+	var def: Dictionary = GameData.equipment.get(item.get("def_id", ""), {})
+	if def.is_empty():
+		return 0
+	var tier: int = int(item.get("tier", 1))
+	var tier_mults := { 1: 1.0, 2: 1.6, 3: 2.35, 4: 3.3, 5: 4.5 }
+	var is_evo: bool = bool(def.get("is_evo", false))
+	var mult: float = 1.0 if is_evo else float(tier_mults.get(tier, 1.0))
+	var score: float = float(tier) * 1000.0 + (6000.0 if is_evo else 0.0)
+	var stats: Dictionary = def.get("stats", {})
+	for k in stats.keys():
+		var v := float(stats[k]) * mult
+		match str(k):
+			"ally_atk": score += v * 280.0
+			"castle_hp": score += v * 45.0
+			"ally_spd_pct": score += v * 65.0
+			"ult_charge_pct": score += v * 55.0
+			"thorns_poison": score += v * 240.0
+			"coin_per_sec": score += v * 1800.0
+			"spin_discount": score += v * 350.0
+			"kill_ult_boost": score += v * 90.0
+			_: score += v * 50.0
+	return int(round(score))
+
+func equip_best_equipment() -> int:
+	var best_by_slot: Dictionary = {}
+	var best_score: Dictionary = {}
+	for it in meta.get("equip_bag", []):
+		var def: Dictionary = GameData.equipment.get(it.get("def_id", ""), {})
+		if def.is_empty():
+			continue
+		var slot: String = str(def.get("slot", "weapon"))
+		var sc: int = get_equip_power_score(it)
+		if not best_score.has(slot) or sc > int(best_score[slot]):
+			best_score[slot] = sc
+			best_by_slot[slot] = int(it["uid"])
+	var changed := 0
+	for slot in ["weapon", "armor", "accessory"]:
+		if best_by_slot.has(slot):
+			var target_uid: int = int(best_by_slot[slot])
+			if meta["equipped"].get(slot, null) != target_uid:
+				meta["equipped"][slot] = target_uid
+				changed += 1
+	if changed > 0:
+		AudioManager.play_sfx("jackpot")
+		save_meta()
+	else:
+		AudioManager.play_sfx("tick")
+	return changed
 
 # --- 8 Gadgets Codex & Loadout ---
 func unlock_or_upgrade_gadget(gid: String) -> bool:

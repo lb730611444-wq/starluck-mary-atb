@@ -115,12 +115,17 @@ func stop_battle() -> void:
 func _init_gadgets(extra_bonus: Dictionary = {}) -> void:
 	gadgets.clear()
 	var g_lvs: Dictionary = SaveManager.meta.get("gadget_levels", {})
+	var g_unl: Dictionary = SaveManager.meta.get("unlocked_gadgets", {})
+	var eq_list: Array = SaveManager.meta.get("equipped_gadgets", [])
 	var nudge_lv: int = int(SaveManager.meta.get("machine", {}).get("nudge_kit", 0))
-	for gid in GameData.gadgets.keys():
-		var base_c := int(GameData.gadgets[gid].get("base_charges", 1))
-		var lv_bonus := maxi(0, int(g_lvs.get(gid, 1)) - 1)
-		var mach_bonus := nudge_lv if gid in ["step_fwd", "step_back"] else 0
-		gadgets[gid] = base_c + lv_bonus + mach_bonus + int(extra_bonus.get(gid, 0))
+	for gid in eq_list:
+		var gstr := str(gid)
+		if not GameData.gadgets.has(gstr) or not bool(g_unl.get(gstr, false)):
+			continue
+		var base_c := int(GameData.gadgets[gstr].get("base_charges", 1))
+		var lv_bonus := maxi(0, int(g_lvs.get(gstr, 1)) - 1)
+		var mach_bonus := nudge_lv if gstr in ["step_fwd", "step_back"] else 0
+		gadgets[gstr] = base_c + lv_bonus + mach_bonus + int(extra_bonus.get(gstr, 0))
 
 func _spawn_enemy(def_id: String, scale: float = 1.0) -> Dictionary:
 	var def: Dictionary = GameData.enemies.get(def_id, {})
@@ -247,6 +252,7 @@ func _process(delta: float) -> void:
 func _execute_hero_normal_attack() -> void:
 	if _all_enemies_dead():
 		return
+	fever = mini(100, fever + 5)
 	var ht: Dictionary = SaveManager.meta.get("hero_talents", {})
 	var root_lv: int = maxi(1, int(ht.get("root", 1)))
 	var str_mult: float = 1.0 + float(equip_bonuses.get("hero_dmg_pct", 0)) / 100.0
@@ -671,11 +677,12 @@ func resolve_slots(slot_indices: Array[int], tag: String = "") -> void:
 		elif GameData.units.has(def_id):
 			var eff_lv := mini(3, int(s["level"]) + int(adj["lv_bonus"]))
 			summon_unit(def_id, eff_lv, 1, idx == main_idx and bet_hit, adj)
-			fever = mini(100, fever + 10)
+			fever = mini(100, fever + 14)
 		elif def_id == "lucky_train":
 			gold += 8
-			fever = mini(100, fever + 28)
+			fever = mini(100, fever + 45)
 			AudioManager.play_sfx("jackpot")
+			banner_text = "⚡ 命中【雷神777】！雷神充能 +45%% ＆ +8 幣！"
 		elif def_id == "supply_crate":
 			gold += 10
 			for u in army:
@@ -689,10 +696,34 @@ func resolve_slots(slot_indices: Array[int], tag: String = "") -> void:
 			AudioManager.play_sfx("ult")
 		else:
 			gold += 1
-			fever = mini(100, fever + 10)
+			fever = mini(100, fever + 12)
 
 	if not tag.is_empty():
 		emit_signal("battle_log", "🔮 [%s] 觸發完成！" % tag)
+	emit_signal("state_changed")
+	_check_wave_or_win()
+
+func get_thor_base_power() -> float:
+	var lv := SaveManager.get_hero_level()
+	var str_mult := 1.0 + float(equip_bonuses.get("hero_dmg_pct", 0)) / 100.0
+	return (1.6 + float(lv - 1) * 0.35 + float(int(equip_bonuses.get("ally_atk", 0))) * 0.28 + float(floor_num) * 0.14) * str_mult
+
+func apply_thor_slot_burst(total_dmg: int, mult_total: int, cascades: int) -> void:
+	if not battle_active:
+		return
+	var pierce: bool = (mult_total >= 15)
+	var struck_indices: Array[int] = []
+	for i: int in range(enemies.size()):
+		if int(enemies[i]["hp"]) > 0:
+			struck_indices.append(i)
+			_damage_enemy(i, total_dmg, pierce)
+			if int(enemies[i]["hp"]) > 0:
+				enemies[i]["atb"] = maxf(0.0, float(enemies[i]["atb"]) - 28.0)
+	AudioManager.play_sfx("hero_ult")
+	emit_signal("action_fx", { "type": "thor_lightning", "targets": struck_indices, "dmg": total_dmg, "mult": mult_total })
+	emit_signal("vfx_requested", "thor_strike", { "dmg": total_dmg, "mult": mult_total, "cascades": cascades })
+	banner_text = "⚡ 雷神 777 降臨！%dx 倍數天雷（%d 連消）全體轟擊 %d 傷害！" % [mult_total, cascades, total_dmg]
+	emit_signal("battle_log", banner_text)
 	emit_signal("state_changed")
 	_check_wave_or_win()
 

@@ -15,10 +15,24 @@ func _ready() -> void:
 
 	main.engine.battle_ended.connect(func(_v): battle_end_count += 1)
 
-	print("=== 1. LV.1 FEATURE GATING & NO OLD TUTORIAL ===")
+	print("=== 1. LV.1 FEATURE GATING, 0 STARTING GADGETS & ENLARGED BOTTOM NAV ===")
 	print("lobby_header:", main.lobby_header_lbl.text)
 	if SaveManager.get_hero_level() != 1 or SaveManager.is_feature_unlocked("equip"):
 		push_error("REGRESSION: Fresh save should start at Lv.1 with equip locked!")
+		get_tree().quit(1)
+		return
+	if not (SaveManager.meta["equipped_gadgets"] as Array).is_empty():
+		push_error("REGRESSION: Fresh save should NOT start with any equipped gadgets!")
+		get_tree().quit(1)
+		return
+	for g_val in SaveManager.meta["unlocked_gadgets"].values():
+		if bool(g_val):
+			push_error("REGRESSION: Fresh save should NOT start with any unlocked gadgets!")
+			get_tree().quit(1)
+			return
+	var stage_nav_slot: Control = main.lobby_nav_btns["stage"].get_parent()
+	if stage_nav_slot.custom_minimum_size.y < 110.0:
+		push_error("REGRESSION: Bottom nav tab bar should be enlarged (>=110px)!")
 		get_tree().quit(1)
 		return
 	if main.unlock_overlay.visible:
@@ -58,7 +72,7 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
-	print("=== 3. ALL 5 TABS + 25-NODE STAR CHART (星盤) + AUTO-MERGE ===")
+	print("=== 3. ALL 5 TABS + 25-NODE STAR CHART + AUTO-MERGE + EQUIP BEST ===")
 	if GameData.hero_talents.size() != 25:
 		push_error("REGRESSION: Expected 25 Star Chart nodes, got %d!" % GameData.hero_talents.size())
 		get_tree().quit(1)
@@ -88,9 +102,10 @@ func _ready() -> void:
 			main._refresh_lobby()
 			await get_tree().process_frame
 			var merged: int = SaveManager.auto_merge_all_equipment()
-			print("auto_merge_all_equipment merged:", merged)
-			if merged < 1:
-				push_error("REGRESSION: Starter duplicate iron_sword did not auto-merge!")
+			var equipped_best: int = SaveManager.equip_best_equipment()
+			print("auto_merge merged:", merged, " equip_best changed:", equipped_best)
+			if merged < 1 or equipped_best < 1:
+				push_error("REGRESSION: Auto-merge or Equip Best failed!")
 				get_tree().quit(1)
 				return
 			main.show_attr_drawer = false
@@ -98,7 +113,7 @@ func _ready() -> void:
 			main._refresh_lobby()
 			await get_tree().process_frame
 
-	print("=== 4. 10 SUB-STAGES + CONTINUOUS SWORD ANIMATION + NO VICTORY FREEZE ===")
+	print("=== 4. 10 SUB-STAGES + CONTINUOUS SWORD + THOR 777 SLOT + NO VICTORY FREEZE ===")
 	main._launch_run("standard")
 	await get_tree().process_frame
 	print("Run max_floors:", main.run_mgr.max_floors, " stage_label:", main.run_mgr.get_stage_label())
@@ -109,22 +124,40 @@ func _ready() -> void:
 	main._enter_map_node("battle")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	print("hud_label:", main.hud_label.text, " paused:", main.engine.paused)
+	print("hud_label:", main.hud_label.text, " paused:", main.engine.paused, " battle_gadgets:", main.gadget_buttons.size())
 	if main.engine.paused:
-		push_error("REGRESSION: Battle should start unpaused (old tutorial removed)!")
+		push_error("REGRESSION: Battle should start unpaused!")
+		get_tree().quit(1)
+		return
+	if main.gadget_buttons.size() != 0:
+		push_error("REGRESSION: Battle should have 0 gadget buttons before unlocking gadgets!")
 		get_tree().quit(1)
 		return
 	if main.spin_btn.custom_minimum_size.y < 110.0:
 		push_error("REGRESSION: Spin button too small for fingertip!")
 		get_tree().quit(1)
 		return
-	for gb in main.gadget_buttons.values():
-		if gb.custom_minimum_size.y < 80.0:
-			push_error("REGRESSION: Battle gadget button too small for fingertip!")
-			get_tree().quit(1)
-			return
+
+	# Verify 777 Thor Slot Machine launches, computes multiplier damage, and strikes enemies cleanly!
+	main.engine.enemies[0]["hp"] = 500
+	main.engine.enemies[0]["max_hp"] = 500
+	var hp_pre_thor: int = int(main.engine.enemies[0]["hp"])
+	main.engine.fever = 100
+	main._launch_thor_slot()
+	if not main.thor_overlay.active or not main.engine.paused:
+		push_error("REGRESSION: Thor 777 Slot Overlay failed to launch or pause battle!")
+		get_tree().quit(1)
+		return
+	main.thor_overlay.finish_immediately()
+	await get_tree().process_frame
+	print("Thor 777 Slot dealt dmg! Enemy HP:", hp_pre_thor, "->", main.engine.enemies[0]["hp"], " resumed:", not main.engine.paused)
+	if main.engine.paused or int(main.engine.enemies[0]["hp"]) >= hp_pre_thor:
+		push_error("REGRESSION: Thor 777 Slot did not deal damage or failed to resume battle!")
+		get_tree().quit(1)
+		return
 
 	# Verify Continuous Sword 60fps dash-and-slash animation activates & advances cleanly!
+	main.engine.enemies[0]["hp"] = 200
 	main.engine.hero_branch = "sword"
 	main.engine.cast_hero_art(1.0)
 	if not bool(main.battle_stage.sword_combo.get("active", false)):
@@ -135,7 +168,7 @@ func _ready() -> void:
 		main.battle_stage._process(0.05)
 	print("Continuous Sword combo completed cleanly! active:", main.battle_stage.sword_combo.get("active", false))
 
-	# Also verify Hero Commander normal attack
+	# Verify Hero Commander normal attack
 	var hp_before: int = int(main.engine.enemies[0]["hp"])
 	if hp_before <= 0:
 		main.engine.enemies[0]["hp"] = 50

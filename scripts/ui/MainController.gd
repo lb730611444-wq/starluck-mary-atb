@@ -38,6 +38,7 @@ var lobby_nav_btns: Dictionary = {}
 var lobby_nav_badges: Dictionary = {}
 var unlock_overlay: ColorRect
 var unlock_card_vb: VBoxContainer
+var thor_overlay: ThorSlotOverlay
 var map_view: VBoxContainer
 var battle_view: VBoxContainer
 var overlay_view: VBoxContainer
@@ -64,7 +65,7 @@ var speed_btn: Button
 const SLOT_SHORT := {
 	"shield_guard": "重裝盾兵", "paladin": "聖殿騎士", "archer": "精靈弓手", "assassin": "暗影刺客",
 	"pyro_mage": "烈焰法師", "cleric": "聖光牧師", "venom_ranger": "淬毒遊俠", "dragon_rider": "聖龍騎士",
-	"hero_art": "聖劍奧義", "blank_gear": "齒輪空轉", "lucky_train": "星運送燈",
+	"hero_art": "聖劍奧義", "blank_gear": "齒輪空轉", "lucky_train": "雷神777",
 	"war_horn": "進軍號角", "supply_crate": "王國補給", "boss_bomb": "魔軍炸彈"
 }
 
@@ -144,6 +145,10 @@ func _build_root_views() -> void:
 	_build_lobby_shell()
 	_build_battle_ui()
 	_build_unlock_modal()
+
+	thor_overlay = ThorSlotOverlay.new()
+	thor_overlay.thor_completed.connect(_on_thor_slot_completed)
+	screen_stack.add_child(thor_overlay)
 
 func _build_unlock_modal() -> void:
 	unlock_overlay = ColorRect.new()
@@ -266,6 +271,9 @@ func _switch_screen(target: String) -> void:
 		AudioManager.set_bgm_mode("boss" if run_mgr.current_node_type == "boss" else "battle")
 	else:
 		engine.stop_battle()
+		if thor_overlay != null:
+			thor_overlay.active = false
+			thor_overlay.visible = false
 		AudioManager.set_bgm_mode("lobby")
 		if target != "lobby":
 			bg_tex_rect.texture = ArcadeTheme.get_art("bg_lobby")
@@ -415,9 +423,9 @@ func _build_lobby_shell() -> void:
 	lobby_body.add_theme_constant_override("separation", 0)
 	lobby_view.add_child(lobby_body)
 
-	# --- C. Bottom 5-Tab Navigation Dock (Level-Gated + Tall Thumb Targets) ---
+	# --- C. Bottom 5-Tab Navigation Dock (Level-Gated + Extra-Large Thumb Targets) ---
 	var nav_bar := PanelContainer.new()
-	nav_bar.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#121a2df5"), Color("#475569"), 0, 2, 6))
+	nav_bar.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#121a2df5"), Color("#475569"), 0, 2, 8))
 	var nav_hb := HBoxContainer.new()
 	nav_hb.add_theme_constant_override("separation", 6)
 	for td in NAV_TAB_DEFS:
@@ -426,12 +434,12 @@ func _build_lobby_shell() -> void:
 		var tname: String = str(td["name"])
 		var slot := Control.new()
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slot.custom_minimum_size = Vector2(0, 88)
+		slot.custom_minimum_size = Vector2(0, 114)
 
 		var btn := Button.new()
 		btn.set_anchors_preset(Control.PRESET_FULL_RECT)
 		btn.text = str(td["label"])
-		btn.add_theme_font_size_override("font_size", 18)
+		btn.add_theme_font_size_override("font_size", 22)
 		btn.pressed.connect(func():
 			if tid != "stage" and not SaveManager.is_feature_unlocked(feat_id):
 				var req_lv := SaveManager.get_feature_unlock_level(feat_id)
@@ -450,15 +458,15 @@ func _build_lobby_shell() -> void:
 		badge.text = "!"
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		badge.custom_minimum_size = Vector2(28, 28)
+		badge.custom_minimum_size = Vector2(32, 32)
 		badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		badge.offset_left = -30
+		badge.offset_left = -34
 		badge.offset_right = -2
 		badge.offset_top = 2
-		badge.offset_bottom = 30
-		badge.add_theme_font_size_override("font_size", 15)
+		badge.offset_bottom = 34
+		badge.add_theme_font_size_override("font_size", 17)
 		badge.add_theme_color_override("font_color", Color("#ffffff"))
-		badge.add_theme_stylebox_override("normal", ArcadeTheme.make_box(Color("#dc2626"), Color("#fef2f2"), 14, 2, 0))
+		badge.add_theme_stylebox_override("normal", ArcadeTheme.make_box(Color("#dc2626"), Color("#fef2f2"), 16, 2, 0))
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.visible = false
 		slot.add_child(badge)
@@ -906,7 +914,7 @@ func _render_stage_home_tab() -> void:
 			gbtn.text = "%s\nLv.%d" % [str(GADGET_SHORT.get(gid, gid)), glv]
 			ArcadeTheme.style_button(gbtn, "cyan")
 		else:
-			gbtn.text = "空槽"
+			gbtn.text = "🔒待解鎖" if not SaveManager.is_feature_unlocked("camp") else "空槽"
 			ArcadeTheme.style_button(gbtn, "nav_idle")
 		gbtn.pressed.connect(func():
 			if not SaveManager.is_feature_unlocked("camp"):
@@ -997,16 +1005,57 @@ func _render_equip_paperdoll_tab() -> void:
 
 	lobby_body.add_child(ped_panel)
 
-	# 2. Action Strip (鍛造 / 三連 / 超進化 / 一鍵合成!)
+	# 2. Action Strip (Row 1: 👑一鍵穿最強 + ⚡一鍵合成 | Row 2: ⚒️鍛造 + ⚒️三連 + ✨超進化)
 	var act_bar := PanelContainer.new()
 	act_bar.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#131d32f5"), Color("#475569"), 0, 1, 8))
+	var act_vb := VBoxContainer.new()
+	act_vb.add_theme_constant_override("separation", 6)
+
+	var row_top := HBoxContainer.new()
+	row_top.add_theme_constant_override("separation", 8)
+
+	var best_btn := Button.new()
+	best_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	best_btn.custom_minimum_size = Vector2(0, 68)
+	best_btn.add_theme_font_size_override("font_size", 20)
+	best_btn.text = "👑 一鍵穿最強"
+	ArcadeTheme.style_button(best_btn, "emerald")
+	best_btn.pressed.connect(func():
+		var chg := SaveManager.equip_best_equipment()
+		if chg > 0:
+			status_toast = "👑 已自動換上全欄位最強裝備（更新 %d 處）！" % chg
+		else:
+			status_toast = "✅ 目前穿戴的已經是全欄位最強裝備！"
+		_refresh_lobby()
+	)
+	row_top.add_child(best_btn)
+
+	var merge_btn := Button.new()
+	merge_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	merge_btn.custom_minimum_size = Vector2(0, 68)
+	merge_btn.add_theme_font_size_override("font_size", 20)
+	merge_btn.text = "⚡ 一鍵合成 !" if SaveManager.has_mergeable_or_evolvable_equip() else "⚡ 一鍵合成"
+	ArcadeTheme.style_button(merge_btn, "wood_merge")
+	merge_btn.pressed.connect(func():
+		var cnt := SaveManager.auto_merge_all_equipment()
+		if cnt > 0:
+			status_toast = "⚡ 一鍵合成完成！共進階 %d 件裝備！" % cnt
+		else:
+			status_toast = "目前沒有可合成的同名同階裝備（兩件同名可升階）"
+			AudioManager.play_sfx("tick")
+		_refresh_lobby()
+	)
+	row_top.add_child(merge_btn)
+	act_vb.add_child(row_top)
+
 	var ahb := HBoxContainer.new()
-	ahb.add_theme_constant_override("separation", 6)
+	ahb.add_theme_constant_override("separation", 8)
 
 	var f1 := Button.new()
-	f1.text = "⚒️鍛造\n🎟️15"
-	f1.custom_minimum_size = Vector2(104, 72)
-	f1.add_theme_font_size_override("font_size", 16)
+	f1.text = "⚒️ 單鍛 (🎟️15)"
+	f1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	f1.custom_minimum_size = Vector2(0, 60)
+	f1.add_theme_font_size_override("font_size", 17)
 	ArcadeTheme.style_button(f1, "cyan")
 	f1.disabled = int(SaveManager.meta["tokens"]) < 15
 	f1.pressed.connect(func():
@@ -1019,16 +1068,17 @@ func _render_equip_paperdoll_tab() -> void:
 	ahb.add_child(f1)
 
 	var f3 := Button.new()
-	f3.text = "⚒️三連\n🎟️40"
-	f3.custom_minimum_size = Vector2(104, 72)
-	f3.add_theme_font_size_override("font_size", 16)
+	f3.text = "⚒️ 三連 (🎟️40)"
+	f3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	f3.custom_minimum_size = Vector2(0, 60)
+	f3.add_theme_font_size_override("font_size", 17)
 	ArcadeTheme.style_button(f3, "gold")
 	f3.disabled = int(SaveManager.meta["tokens"]) < 40
 	f3.pressed.connect(func():
 		var res := SaveManager.forge_chest(3)
 		if not res.is_empty():
 			selected_equip_uid = int(res[res.size() - 1]["uid"])
-			status_toast = "⚒️ 三連鍛造完成！快點擊一鍵合成進化！"
+			status_toast = "⚒️ 三連鍛造完成！快點擊一鍵合成或一鍵穿最強！"
 			_refresh_lobby()
 	)
 	ahb.add_child(f3)
@@ -1039,9 +1089,10 @@ func _render_equip_paperdoll_tab() -> void:
 			evo_ready = true
 			break
 	var evo_btn := Button.new()
-	evo_btn.text = ("✨超進化!" if evo_ready else "✨超進化") + ("\n▲收合" if show_evo_drawer else "\n▼配方")
-	evo_btn.custom_minimum_size = Vector2(114, 72)
-	evo_btn.add_theme_font_size_override("font_size", 16)
+	evo_btn.text = ("✨超進化!" if evo_ready else "✨超進化") + (" ▲" if show_evo_drawer else " ▼")
+	evo_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	evo_btn.custom_minimum_size = Vector2(0, 60)
+	evo_btn.add_theme_font_size_override("font_size", 17)
 	ArcadeTheme.style_button(evo_btn, "violet")
 	evo_btn.pressed.connect(func():
 		show_evo_drawer = not show_evo_drawer
@@ -1049,24 +1100,8 @@ func _render_equip_paperdoll_tab() -> void:
 		_refresh_lobby()
 	)
 	ahb.add_child(evo_btn)
-
-	var merge_btn := Button.new()
-	merge_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	merge_btn.custom_minimum_size = Vector2(0, 72)
-	merge_btn.add_theme_font_size_override("font_size", 19)
-	merge_btn.text = "⚡ 一鍵合成 !" if SaveManager.has_mergeable_or_evolvable_equip() else "⚡ 一鍵合成"
-	ArcadeTheme.style_button(merge_btn, "wood_merge")
-	merge_btn.pressed.connect(func():
-		var cnt := SaveManager.auto_merge_all_equipment()
-		if cnt > 0:
-			status_toast = "⚡ 一鍵合成完成！共進階 %d 件裝備！" % cnt
-		else:
-			status_toast = "目前沒有可合成的同名同階裝備（兩件同名可升階）"
-			AudioManager.play_sfx("tick")
-		_refresh_lobby()
-	)
-	ahb.add_child(merge_btn)
-	act_bar.add_child(ahb)
+	act_vb.add_child(ahb)
+	act_bar.add_child(act_vb)
 	lobby_body.add_child(act_bar)
 
 	# 3. Optional T5 Mythic Evolution Drawer
@@ -1932,15 +1967,28 @@ func _render_map() -> void:
 	var hdr_vb := VBoxContainer.new()
 	hdr_vb.add_theme_constant_override("separation", 8)
 
+	var top_bar_row := HBoxContainer.new()
+	top_bar_row.add_theme_constant_override("separation", 10)
+
 	var hdr := Label.new()
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hdr.add_theme_font_size_override("font_size", 22)
+	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hdr.add_theme_font_size_override("font_size", 20)
 	hdr.add_theme_color_override("font_color", Color("#fce181"))
-	hdr.text = "🗺️ 戰棋遠征  ·  %s\n🏰 主城 %d/%d   ·   🪙 %d 金幣" % [
+	hdr.text = "🗺️ %s\n🏰 主城 %d/%d  ·  🪙 %d 幣" % [
 		run_mgr.get_stage_label(),
 		run_mgr.castle_hp, run_mgr.castle_max_hp, run_mgr.gold
 	]
-	hdr_vb.add_child(hdr)
+	top_bar_row.add_child(hdr)
+
+	var retreat_btn := Button.new()
+	retreat_btn.text = "🏛️ 撤軍"
+	retreat_btn.custom_minimum_size = Vector2(132, 66)
+	retreat_btn.add_theme_font_size_override("font_size", 19)
+	ArcadeTheme.style_button(retreat_btn, "crimson")
+	retreat_btn.pressed.connect(func(): _switch_screen("lobby"))
+	top_bar_row.add_child(retreat_btn)
+	hdr_vb.add_child(top_bar_row)
 
 	# 10-Step Sub-Stage Progress Stepper (Visualizes 1..10 with Mid-Boss 5 & Boss 10)
 	if run_mgr.mode != "endless":
@@ -2021,14 +2069,6 @@ func _render_map() -> void:
 		hb.add_child(go)
 		card.add_child(hb)
 		map_view.add_child(card)
-
-	var back_btn := Button.new()
-	back_btn.text = "🏛️ 撤軍返回騎士團大廳"
-	back_btn.custom_minimum_size = Vector2(0, 78)
-	back_btn.add_theme_font_size_override("font_size", 20)
-	ArcadeTheme.style_button(back_btn, "crimson")
-	back_btn.pressed.connect(func(): _switch_screen("lobby"))
-	map_view.add_child(back_btn)
 
 func _enter_map_node(ntype: String) -> void:
 	run_mgr.current_node_type = ntype
@@ -2267,14 +2307,14 @@ func _build_battle_ui() -> void:
 	var f_row := HBoxContainer.new()
 	f_row.add_theme_constant_override("separation", 6)
 	var f_lbl := Label.new()
-	f_lbl.text = "🚂火車"
+	f_lbl.text = "⚡雷神"
 	f_lbl.custom_minimum_size = Vector2(62, 0)
 	f_lbl.add_theme_font_size_override("font_size", 13)
-	f_lbl.add_theme_color_override("font_color", Color("#f0abfc"))
+	f_lbl.add_theme_color_override("font_color", Color("#67e8f9"))
 	fever_bar = ProgressBar.new()
 	fever_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fever_bar.custom_minimum_size = Vector2(0, 18)
-	ArcadeTheme.style_bar(fever_bar, Color("#9333ea"), Color("#f0abfc"))
+	ArcadeTheme.style_bar(fever_bar, Color("#0284c7"), Color("#67e8f9"))
 	f_row.add_child(f_lbl); f_row.add_child(fever_bar)
 
 	master_atb_bar = ProgressBar.new()
@@ -2305,12 +2345,12 @@ func _build_battle_ui() -> void:
 	battle_view.add_child(hilo_bar)
 
 	fever_btn = Button.new()
-	fever_btn.text = "🚂 FEVER 100%%！免費 3 燈火車（不漲價）"
-	fever_btn.custom_minimum_size = Vector2(0, 88)
+	fever_btn.text = "⚡ 雷神降臨！777 連消倍數拉霸（超高傷害）"
+	fever_btn.custom_minimum_size = Vector2(0, 92)
 	fever_btn.visible = false
 	fever_btn.add_theme_font_size_override("font_size", 21)
-	ArcadeTheme.style_button(fever_btn, "violet")
-	fever_btn.pressed.connect(func(): _spin_wheel(true))
+	ArcadeTheme.style_button(fever_btn, "cyan")
+	fever_btn.pressed.connect(_launch_thor_slot)
 	battle_view.add_child(fever_btn)
 
 	spin_btn = Button.new()
@@ -2323,8 +2363,27 @@ func _build_battle_ui() -> void:
 func _rebuild_battle_gadget_strip() -> void:
 	_clear_children(gadget_deck)
 	gadget_buttons.clear()
-	var eq_g: Array = SaveManager.meta.get("equipped_gadgets", ["step_back", "step_fwd", "hi_lo", "echo_copy", "emp_defuse"])
-	# Ergonomic 2-row wide fingertip layout: 3 wide buttons on Row 1 + 2 extra-wide buttons on Row 2
+	var g_unl: Dictionary = SaveManager.meta.get("unlocked_gadgets", {})
+	var raw_eq: Array = SaveManager.meta.get("equipped_gadgets", [])
+	var eq_g: Array[String] = []
+	for g in raw_eq:
+		var gs := str(g)
+		if bool(g_unl.get(gs, false)):
+			eq_g.append(gs)
+
+	if eq_g.is_empty():
+		var hint_p := PanelContainer.new()
+		hint_p.add_theme_stylebox_override("panel", ArcadeTheme.make_box(Color("#0c1528cc"), Color("#334155"), 10, 1, 8))
+		var hlbl := Label.new()
+		hlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hlbl.add_theme_font_size_override("font_size", 15)
+		hlbl.add_theme_color_override("font_color", Color("#94a3b8"))
+		hlbl.text = "🔮 尚未攜帶魔導具（主角 Lv.3 解鎖營地魔導工坊後購買攜帶）"
+		hint_p.add_child(hlbl)
+		gadget_deck.add_child(hint_p)
+		return
+
+	# Ergonomic 2-row wide fingertip layout: up to 3 wide buttons on Row 1 + remaining on Row 2
 	var row1 := HBoxContainer.new()
 	row1.add_theme_constant_override("separation", 8)
 	var row2 := HBoxContainer.new()
@@ -2333,7 +2392,7 @@ func _rebuild_battle_gadget_strip() -> void:
 	if eq_g.size() > 3:
 		gadget_deck.add_child(row2)
 	for i: int in range(eq_g.size()):
-		var g_str := str(eq_g[i])
+		var g_str := eq_g[i]
 		var gb := Button.new()
 		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		gb.custom_minimum_size = Vector2(0, 84)
@@ -2352,6 +2411,24 @@ func _on_gadget_pressed(gid: String) -> void:
 		return
 	hilo_bar.visible = false
 	engine.use_gadget(gid)
+
+func _launch_thor_slot() -> void:
+	if not engine.battle_active or engine.spinning or engine.fever < 100 or thor_overlay == null or thor_overlay.active:
+		return
+	engine.fever = 0
+	engine.paused = true
+	hilo_bar.visible = false
+	fever_btn.visible = false
+	_refresh_battle_ui()
+	thor_overlay.start_thor_bonus(engine.get_thor_base_power(), SaveManager.get_hero_attr("luk"))
+
+func _on_thor_slot_completed(final_dmg: int, total_mult: int, cascades: int) -> void:
+	if screen_mode != "battle" or not engine.battle_active:
+		return
+	engine.paused = false
+	pause_btn.text = "⏸️"
+	engine.apply_thor_slot_burst(final_dmg, total_mult, cascades)
+	_refresh_battle_ui()
 
 func _spin_wheel(is_train: bool) -> void:
 	if not engine.battle_active or engine.spinning:
