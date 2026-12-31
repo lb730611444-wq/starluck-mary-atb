@@ -1,4 +1,7 @@
 extends Control
+
+var battle_end_count: int = 0
+
 func _ready() -> void:
 	custom_minimum_size = Vector2(720, 1560)
 	size = Vector2(720, 1560)
@@ -8,52 +11,69 @@ func _ready() -> void:
 	add_child(main)
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+	main.engine.battle_ended.connect(func(_v): battle_end_count += 1)
+
 	print("=== 1. LOBBY ===")
 	print("lobby_header:", main.lobby_header_lbl.text)
 
-	print("=== 2. MAP ===")
+	print("=== 2. MAP & BATTLE 1 ===")
 	main._launch_run("standard")
 	await get_tree().process_frame
-	print("map choices:", main.run_mgr.map_choices.size())
-
-	print("=== 3. BATTLE (720x1560) ===")
 	main._enter_map_node("battle")
 	await get_tree().process_frame
 	await get_tree().process_frame
 	print("hud_label:", main.hud_label.text)
-	print("castle_hp_bar:", main.castle_hp_bar.value, "/", main.castle_hp_bar.max_value)
-	print("enemies:", main.engine.enemies.size(), " first:", main.engine.enemies[0]["name"] if main.engine.enemies.size() > 0 else "NONE")
-	for c in main.battle_view.get_children():
-		print("  battle_view child ", c.get_class(), " pos=", c.position, " size=", c.size, " vis=", c.visible)
-	print("battle_stage rect:", main.battle_stage.get_rect())
-	print("wheel_cells[0] tex:", main.wheel_cells[0]["tex"].texture != null, " name:", main.wheel_cells[0]["name"].text)
 
-	print("=== 4. SUMMON & COMBAT TICK ===")
+	# Simulate real Wave 1 + Wave 2 kills through _process() to verify NO victory freeze loop!
+	for en in main.engine.enemies:
+		en["hp"] = 0
+	await get_tree().process_frame # Advances to Wave 2
+	assert(main.engine.wave_idx == 1, "Expected Wave 2!")
+	for en in main.engine.enemies:
+		en["hp"] = 0
+	await get_tree().process_frame # Triggers Victory once
+	var bag_after_win: int = SaveManager.meta["equip_bag"].size()
+
+	# Pump 30 extra frames after victory — battle_end_count MUST stay 1 and equip_bag MUST NOT grow!
+	for _f: int in range(30):
+		await get_tree().process_frame
+	print("battle_end_count after 30 post-win frames:", battle_end_count, " screen:", main.screen_mode)
+	if battle_end_count != 1:
+		push_error("REGRESSION: battle_ended fired %d times instead of 1!" % battle_end_count)
+		get_tree().quit(1)
+		return
+	if SaveManager.meta["equip_bag"].size() != bag_after_win:
+		push_error("REGRESSION: equip_bag grew after victory!")
+		get_tree().quit(1)
+		return
+
+	print("=== 3. REWARD -> F2 -> DEFEAT -> LOBBY -> RUN 2 ===")
+	main.run_mgr.advance_floor()
+	main._switch_screen("map")
+	await get_tree().process_frame
+	main._enter_map_node("battle")
+	await get_tree().process_frame
 	main.engine.summon_unit("shield_guard", 1, 1)
 	main.engine.summon_unit("archer", 1, 1)
-	main.engine.summon_unit("pyro_mage", 1, 1)
 	main.engine.cast_hero_art(1.0)
-	for _f in range(10):
-		await get_tree().process_frame
-	print("army:", main.engine.army.size(), " enemy0 hp:", main.engine.enemies[0]["hp"])
-
-	print("=== 5. GADGETS ===")
 	main.engine.use_gadget("step_fwd")
 	main.engine.use_gadget("hi_lo", "high")
 	await get_tree().process_frame
-	print("gold after gadgets:", main.engine.gold)
 
-	print("=== 6. REWARD / SHOP / CAMP / RESULT ===")
-	main._on_battle_ended(true)
-	await get_tree().process_frame
-	print("screen after win:", main.screen_mode, " rewards:", main.run_mgr.reward_choices.size())
-	main._enter_map_node("shop")
-	await get_tree().process_frame
-	print("shop stock:", main.run_mgr.shop_stock.size())
-	main._enter_map_node("camp")
-	await get_tree().process_frame
+	# Simulate defeat cleanly and verify 2nd run launches with zero errors
+	main.engine.castle_hp = 0
+	main.engine.stop_battle()
 	main._on_battle_ended(false)
+	for _f: int in range(15):
+		await get_tree().process_frame
+	assert(main.screen_mode == "result", "Expected result screen")
+	main._switch_screen("lobby")
 	await get_tree().process_frame
-	print("result screen:", main.screen_mode, " earned:", main.run_mgr.last_earned_tokens)
+	main._launch_run("standard")
+	main._enter_map_node("battle")
+	await get_tree().process_frame
+	assert(main.engine.battle_active and main.engine.enemies.size() > 0, "Expected 2nd run battle active")
+
 	print("ALL SMOKE TESTS PASSED!")
 	get_tree().quit(0)

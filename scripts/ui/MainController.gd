@@ -143,6 +143,7 @@ func _switch_screen(target: String) -> void:
 	if target == "battle":
 		AudioManager.set_bgm_mode("boss" if run_mgr.current_node_type == "boss" else "battle")
 	else:
+		engine.stop_battle()
 		AudioManager.set_bgm_mode("lobby")
 
 	match target:
@@ -989,7 +990,7 @@ func _on_gadget_pressed(gid: String) -> void:
 	engine.use_gadget(gid)
 
 func _spin_wheel(is_train: bool) -> void:
-	if engine.spinning:
+	if not engine.battle_active or engine.spinning:
 		return
 	if is_train:
 		if engine.fever < 100:
@@ -1009,6 +1010,9 @@ func _spin_wheel(is_train: bool) -> void:
 	var target := engine.wheel.pick_weighted_target(dragon_t1)
 	var steps := maxi(16, 16 + ((target - engine.wheel.cursor_idx + 16) % 16))
 	for s: int in range(1, steps + 1):
+		if not engine.battle_active or screen_mode != "battle":
+			engine.spinning = false
+			return
 		engine.wheel.cursor_idx = (engine.wheel.cursor_idx + 1) % 16
 		AudioManager.play_sfx("tick")
 		_refresh_battle_ui()
@@ -1016,6 +1020,9 @@ func _spin_wheel(is_train: bool) -> void:
 		var delay := 0.075 if p > 0.85 else (0.04 if p > 0.7 else 0.017)
 		await get_tree().create_timer(delay / engine.speed_mult).timeout
 
+	if not engine.battle_active or screen_mode != "battle":
+		engine.spinning = false
+		return
 	engine.spinning = false
 	var queue: Array[int] = engine.wheel.get_contiguous_combo(engine.wheel.cursor_idx)
 	if is_train:

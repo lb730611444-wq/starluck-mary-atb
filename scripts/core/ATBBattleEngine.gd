@@ -19,6 +19,7 @@ var difficulty_id: String = "normal"
 var hero_branch: String = "base" # "base" | "sword" | "dragon" | "meteor"
 var bet_cat: String = "front"
 
+var battle_active: bool = false
 var paused: bool = false
 var spinning: bool = false
 var speed_mult: float = 1.0
@@ -80,6 +81,7 @@ func start_battle(
 	coin_per_sec = float(GameData.config.get("base_coin_per_sec", 1.6)) + float(mach.get("coin_gen", 0)) * 0.22 + float(equip_bonuses.get("coin_per_sec", 0.0))
 	army_cap = 5 + int(mach.get("army_cap", 0))
 	enemy_freeze_timer = 0.0
+	battle_active = true
 	paused = false
 	spinning = false
 
@@ -93,6 +95,11 @@ func start_battle(
 	AudioManager.play_sfx("summon")
 	emit_signal("battle_log", "⚔️ 第 %d 層（%s）開戰，共 %d 波！" % [floor_num, node_type.to_upper(), waves.size()])
 	emit_signal("state_changed")
+
+func stop_battle() -> void:
+	battle_active = false
+	paused = true
+	spinning = false
 
 func _init_gadgets(extra_bonus: Dictionary = {}) -> void:
 	gadgets.clear()
@@ -148,7 +155,7 @@ func get_current_spin_cost() -> int:
 	return wheel.get_spin_cost(int(GameData.config.get("base_spin_cost", 7)), int(equip_bonuses.get("spin_discount", 0)))
 
 func _process(delta: float) -> void:
-	if paused or enemies.is_empty() or castle_hp <= 0:
+	if not battle_active or paused or enemies.is_empty() or castle_hp <= 0:
 		return
 	var dt := delta * speed_mult
 	var dirty := false
@@ -208,6 +215,7 @@ func _process(delta: float) -> void:
 				_execute_enemy_action(en)
 				dirty = true
 				if castle_hp <= 0:
+					stop_battle()
 					AudioManager.play_sfx("fail")
 					emit_signal("state_changed")
 					emit_signal("battle_ended", false)
@@ -220,7 +228,7 @@ func _trigger_master_evo_skills(skills: Array) -> void:
 	for sk in skills:
 		match str(sk):
 			"skyfire":
-				for i in range(enemies.size()):
+				for i: int in range(enemies.size()):
 					if enemies[i]["hp"] > 0:
 						_damage_enemy(i, 16, true)
 				emit_signal("vfx_requested", "burst", { "color": Color(1.0, 0.45, 0.15) })
@@ -235,7 +243,7 @@ func _trigger_master_evo_skills(skills: Array) -> void:
 				emit_signal("vfx_requested", "float_text", { "text": "+🪙6 帝王稅", "zone": "mid", "color": Color(1.0, 0.85, 0.2) })
 				emit_signal("battle_log", "👑 超進化權杖【貪婪帝王】自動徵收 +6 金幣！")
 			"plague_det":
-				for i in range(enemies.size()):
+				for i: int in range(enemies.size()):
 					if enemies[i]["hp"] > 0 and enemies[i]["poison"] > 0:
 						_damage_enemy(i, int(enemies[i]["poison"]) * 3, true)
 				emit_signal("battle_log", "☠️ 超進化戰衣【劇毒引爆】全敵中毒 3 倍引爆！")
@@ -248,7 +256,7 @@ func _all_enemies_dead() -> bool:
 	return true
 
 func _check_wave_or_win() -> bool:
-	if not _all_enemies_dead():
+	if not battle_active or not _all_enemies_dead():
 		return false
 	if wave_idx + 1 < waves.size():
 		wave_idx += 1
@@ -259,6 +267,7 @@ func _check_wave_or_win() -> bool:
 		emit_signal("battle_log", banner_text)
 		emit_signal("state_changed")
 		return false
+	stop_battle()
 	AudioManager.play_sfx("jackpot")
 	emit_signal("battle_log", "🏆 第 %d 層全波次擊破！" % floor_num)
 	emit_signal("state_changed")
@@ -556,6 +565,8 @@ func cast_hero_art(power_mult: float = 1.0) -> void:
 			emit_signal("battle_log", banner_text)
 
 func resolve_slots(slot_indices: Array[int], tag: String = "") -> void:
+	if not battle_active or wheel == null:
+		return
 	var main_idx := wheel.cursor_idx
 	var main_def: String = wheel.slots[main_idx]["def_id"]
 	var main_cat := wheel.get_slot_category(main_def)
@@ -608,7 +619,7 @@ func resolve_slots(slot_indices: Array[int], tag: String = "") -> void:
 	_check_wave_or_win()
 
 func use_gadget(gid: String, hi_lo_pick: String = "") -> void:
-	if spinning or int(gadgets.get(gid, 0)) <= 0:
+	if not battle_active or spinning or int(gadgets.get(gid, 0)) <= 0:
 		return
 	match gid:
 		"step_fwd":

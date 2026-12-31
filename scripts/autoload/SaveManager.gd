@@ -49,6 +49,23 @@ func load_meta() -> void:
 	var parsed = JSON.parse_string(f.get_as_text())
 	if typeof(parsed) == TYPE_DICTIONARY:
 		meta.merge(parsed, true)
+	# Auto-heal bloated equip_bag from earlier victory-loop bug
+	var bag: Array = meta.get("equip_bag", [])
+	if bag.size() > 30:
+		var eq_uids := []
+		for s in ["weapon", "armor", "accessory"]:
+			var u = meta.get("equipped", {}).get(s, null)
+			if u != null:
+				eq_uids.append(int(u))
+		bag.sort_custom(func(a, b):
+			var ae := 1 if int(a["uid"]) in eq_uids else 0
+			var be := 1 if int(b["uid"]) in eq_uids else 0
+			if ae != be:
+				return ae > be
+			return int(a.get("tier", 1)) > int(b.get("tier", 1))
+		)
+		meta["equip_bag"] = bag.slice(0, 30)
+		save_meta()
 
 func save_meta() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
